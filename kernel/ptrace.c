@@ -831,14 +831,11 @@ static int ptrace_resume(struct task_struct *child, long request,
 
 	if (!valid_signal(data))
 		return -EIO;
-		
-	//printk("mydebug ptrace_resume:current->pid:%ld,current->comm:%s,target_tid:%ld,target->comm:%s,request:0x%lx,data:0x%lx!!!",current->pid,current->comm,child->pid,child->comm,request,data);
 
-	if (request == PTRACE_SYSCALL){
+	if (request == PTRACE_SYSCALL)
 		set_tsk_thread_flag(child, TIF_SYSCALL_TRACE);
-	}else{
+	else
 		clear_tsk_thread_flag(child, TIF_SYSCALL_TRACE);
-	}
 
 #ifdef TIF_SYSCALL_EMU
 	if (request == PTRACE_SYSEMU || request == PTRACE_SYSEMU_SINGLESTEP)
@@ -1166,34 +1163,11 @@ int ptrace_request(struct task_struct *child, long request,
 #define arch_ptrace_attach(child)	do { } while (0)
 #endif
 
-long judge_uid( int compat , long request ,long pid){
-	#include <linux/cred.h>
-    
-	//修改点
-	int current_uid_int = from_kuid_munged(current_user_ns(), current_uid());
-	char buf1[15]="crash_dump32";char buf2[15]="crash_dump64";
-	//printk("p_t_r_a_c_e ok,current_uid_int:%d,current->pid:%d,current->comm:%s,req:0x%lx,target_pid:%ld!!!",current_uid_int,current->pid,current->comm,request,pid);
-	if (current_uid_int != 0 && current_uid_int != 1000 && strcmp( buf1,current->comm)!=0  && strcmp( buf2,current->comm)!=0   ) {
-		printk("p_t_r_a_c_e n_o_sys!!!");
-        return -ENOSYS;
-        }else {/*
-        	if ( compat == 1 ){
-        		printk("p_t_r_a_c_e ok from compat");
-        	}else{
-        		printk("p_t_r_a_c_e ok");
-        	}*/
-        	
-        return 0;
-        }
-}
-
 SYSCALL_DEFINE4(ptrace, long, request, long, pid, unsigned long, addr,
 		unsigned long, data)
 {
 	struct task_struct *child;
 	long ret;
-	
-	if ( judge_uid( 0 , request , pid )!=0 ) return -ENOSYS;
 
 	if (request == PTRACE_TRACEME) {
 		ret = ptrace_traceme();
@@ -1342,8 +1316,6 @@ COMPAT_SYSCALL_DEFINE4(ptrace, compat_long_t, request, compat_long_t, pid,
 {
 	struct task_struct *child;
 	long ret;
-	
-	if ( judge_uid( 1 , request , pid )!=0 ) return -ENOSYS;
 
 	if (request == PTRACE_TRACEME) {
 		ret = ptrace_traceme();
@@ -1381,161 +1353,3 @@ COMPAT_SYSCALL_DEFINE4(ptrace, compat_long_t, request, compat_long_t, pid,
 	return ret;
 }
 #endif	/* CONFIG_COMPAT */
-
-//修改 自定义系统调用：
-//ptrace.h  最后一行定义 char my_cmdline[256];  链接会报错重复的定义 
-char my_cmdline[256];
-int my_ignore_sig5_pid;
-int report_read_write_syscall;
-int report_send_recv_syscall;
-int report_sendmsg_sendmmsg_recvmsg_recvmmsg_syscall;
-int report_sendto_recvfrom_syscall;
-EXPORT_SYMBOL(report_read_write_syscall);
-EXPORT_SYMBOL(report_send_recv_syscall );
-EXPORT_SYMBOL(report_sendmsg_sendmmsg_recvmsg_recvmmsg_syscall );
-EXPORT_SYMBOL(report_sendto_recvfrom_syscall );
-EXPORT_SYMBOL_GPL(my_ignore_sig5_pid);
-
-#define TASK_REPORT_IDLE	(TASK_REPORT + 1)
-#define TASK_REPORT_MAX		(TASK_REPORT_IDLE << 1)
-#define TASK_RTLOCK_WAIT		0x00001000
-
-#define mytest 0
-#define get_task 1
-#define get_state 2 
-#define set_mycmdline 3
-#define get_tpid 4
-#define test_tsk_thread_flag_TIF_SYSCALL_TRACE 5
-#define get_comm 6
-
-#define set_report_read_write_syscall 8
-#define set_report_send_recv_syscall 9
-#define set_report_sendmsg_sendmmsg_recvmsg_recvmmsg_syscall 10
-#define set_report_sendto_recvfrom_syscall 11
-SYSCALL_DEFINE4( my_syscall, long ,request, long , pid, long , tid , char __user *,buffer)
-{
-    char data[256];  // 用于保存读取的数据
-    struct task_struct *task;
-    struct task_struct *thread;
-    struct task_struct *tracer;
-    
-    if (!uid_eq(current_cred()->uid, GLOBAL_ROOT_UID)) {  //GLOBAL_ROOT_UID原理为强制类型转换
-        // 非root用户调用，返回系统调用不存在的错误码
-        return -ENOSYS;
-    }
-    
-    // 检查传入的指针是否有效  Type of access: VERIFY_READ or VERIFY_WRITE.
-    if (!access_ok(VERIFY_WRITE,buffer,   256 )) {
-       return -EFAULT;  // 传入的指针无效，返回错误
-    }
-    
-    rcu_read_lock(); // 读取锁定以确保读取的稳定性
-    switch (request) {
-	case mytest:
-		break;
-	case get_task:
-		//for_each_process(task)  都找不到线程
-		task = find_task_by_vpid  ( pid );
-		if (task)
-		   for_each_thread( task , thread ){
-			// 在此处理每个进程（线程）
-			//if (task->pid == pid) 
-			//if ( thread->tgid == pid )
-				printk("PID:%d, tid: %d, comm: %s\n",task->pid, thread->pid ,thread->comm);
-		   }
-		break;
-    	case get_state:
-		task=find_task_by_vpid(pid);
-		if (task)
-		  for_each_thread( task , thread ){
-		      if (  thread->pid == tid )
-			snprintf(data, 256, "%d", task_state_index(thread));
-                  }
-		
-		
-		// 将数据填充到指针所指向的缓冲区
-		if (copy_to_user( (void*)buffer, data,  256 )) {
-			rcu_read_unlock();
-			return -EFAULT;  // 填充数据失败，返回错误
-		}
-    		break;
-   	case set_mycmdline:
-		/*
-		for_each_process(task)
-			if(strstr( task->comm , buffer )==0 )
-				    my_ignore_sig5_pid=task->pid;
-
-		*/
-		
-		task = find_task_by_vpid  ( pid );
-		if (task){
-			my_ignore_sig5_pid = task->pid;
-			printk("my_ignore_sig5_pid:%d",my_ignore_sig5_pid);
-		}
-		break;
-	case set_report_read_write_syscall:
-		report_read_write_syscall = pid;  //0 or 1
-	case set_report_send_recv_syscall:
-		report_send_recv_syscall = pid;  //0 or 1
-	case set_report_sendmsg_sendmmsg_recvmsg_recvmmsg_syscall:
-		report_sendmsg_sendmmsg_recvmsg_recvmmsg_syscall = pid;  //0 or 1
-	case set_report_sendto_recvfrom_syscall:
-		report_sendto_recvfrom_syscall = pid;  //0 or 1
-	case get_tpid:
-		task=find_task_by_vpid(pid);
-		if (task)
-		   for_each_thread( task , thread ){
-			// 在此处理每个进程（线程）
-			//if (task->pid == pid) 
-			if ( thread->pid == tid ){
-				tracer = ptrace_parent( thread );
-				if( tracer ){
-					snprintf(data, 256, "%d",  tracer->pid );
-				}else{
-					snprintf(data, 256, "%d",  0 );
-				}
-				
-				// 将数据填充到指针所指向的缓冲区
-				if (copy_to_user( (void*)buffer, data,  256 )) {
-					rcu_read_unlock();
-					return -EFAULT;  // 填充数据失败，返回错误
-				}
-			}
-		   }
-    		break;
-    	case get_comm:
-    		task=find_task_by_vpid(pid);
-		if (task)
-		   for_each_thread( task , thread ){
-			// 在此处理每个进程（线程）
-			//if (task->pid == pid) 
-			if ( thread->pid == tid ){
-				// 将数据填充到指针所指向的缓冲区
-				if (copy_to_user( (void*)buffer, thread->comm,  256 )) {
-					rcu_read_unlock();
-					return -EFAULT;  // 填充数据失败，返回错误
-				}
-			}
-		   }
-    		break;
-    	case test_tsk_thread_flag_TIF_SYSCALL_TRACE:     //5
-    		task=find_task_by_vpid(pid);
-		if (task)
-		  for_each_thread( task , thread ){
-		      if (  thread->pid == tid )
-			snprintf(data, 256, "%d", test_tsk_thread_flag(thread, TIF_SYSCALL_TRACE));
-                  }
-                  //printk("mydebug ptrace_resume:current->pid:%ld,current->comm:%s,target_tid:%ld,target->comm:%s,test_tsk_thread_flag_after_set:%d!!!",current->pid,current->comm,child->pid,child->comm,test_tsk_thread_flag(child, TIF_SYSCALL_TRACE));
-		
-		
-		// 将数据填充到指针所指向的缓冲区
-		if (copy_to_user( (void*)buffer, data,  256 )) {
-			rcu_read_unlock();
-			return -EFAULT;  // 填充数据失败，返回错误
-		}
-    		break;
-    
-    }
-    rcu_read_unlock(); // 读取锁定以确保读取的稳定性
-    return 0;  // 成功读取数据，返回0表示成功
-}

@@ -60,27 +60,6 @@
 /*
  * SLAB caches for signal bits.
  */
- 
- //修改
-// int ignore_my_signal=-1;
-extern int  my_ignore_sig5_pid; 
-// EXPORT_SYMBOL(ignore_my_signal);
-const char *pid_type_to_string(enum pid_type pid_type) {
-    switch (pid_type) {
-        case PIDTYPE_PID:
-            return "PIDTYPE_PID";
-        case PIDTYPE_TGID:
-            return "PIDTYPE_TGID";
-        case PIDTYPE_PGID:
-            return "PIDTYPE_PGID";
-        case PIDTYPE_SID:
-            return "PIDTYPE_SID";
-        case PIDTYPE_MAX:
-            return "PIDTYPE_MAX";
-        default:
-            return "Unknown PID Type";
-    }
-}
 
 static struct kmem_cache *sigqueue_cachep;
 
@@ -1773,10 +1752,11 @@ struct sigqueue *sigqueue_alloc(void)
 
 void sigqueue_free(struct sigqueue *q)
 {
-	unsigned long flags;
 	spinlock_t *lock = &current->sighand->siglock;
+	unsigned long flags;
 
-	BUG_ON(!(q->flags & SIGQUEUE_PREALLOC));
+	if (WARN_ON_ONCE(!(q->flags & SIGQUEUE_PREALLOC)))
+		return;
 	/*
 	 * We must hold ->siglock while testing q->list
 	 * to serialize with collect_signal() or with
@@ -1804,7 +1784,10 @@ int send_sigqueue(struct sigqueue *q, struct pid *pid, enum pid_type type)
 	unsigned long flags;
 	int ret, result;
 
-	BUG_ON(!(q->flags & SIGQUEUE_PREALLOC));
+	if (WARN_ON_ONCE(!(q->flags & SIGQUEUE_PREALLOC)))
+		return 0;
+	if (WARN_ON_ONCE(q->info.si_code != SI_TIMER))
+		return 0;
 
 	ret = -1;
 	rcu_read_lock();
@@ -1823,7 +1806,6 @@ int send_sigqueue(struct sigqueue *q, struct pid *pid, enum pid_type type)
 		 * If an SI_TIMER entry is already queue just increment
 		 * the overrun count.
 		 */
-		BUG_ON(q->info.si_code != SI_TIMER);
 		q->info.si_overrun++;
 		result = TRACE_SIGNAL_ALREADY_PENDING;
 		goto out;
@@ -2581,25 +2563,11 @@ relock:
 		if (!signr)
 			break; /* will return 0 */
 
-		//修改
-		if(signr==5 &&current->pid>1000  ){
-		    //if  (current->tgid  == my_ignore_sig5_pid ) 
-			     //printk("mydebug_signal get_signal:current->pid:%d,current->ptrace:%d\n",current->pid,current->ptrace);
-		}
-		
 		if (unlikely(current->ptrace) && signr != SIGKILL) {
 			signr = ptrace_signal(signr, &ksig->info);
 			if (!signr)
 				continue;
 		}
-		
-		//修改 处理断点
-		//if(ignore_my_signal==0)	
-		// if (current->ptrace & PT_PTRACED) {
-		// if(signr==5 &&current->pid>1000  )
-		//     if  (current->tgid  == my_ignore_sig5_pid )   //调试器如果收到sig5 自旋？
-		// 	     continue;
-		// }
 
 		ka = &sighand->action[signr-1];
 

@@ -1633,45 +1633,6 @@ enum ptrace_syscall_dir {
 	PTRACE_SYSCALL_EXIT,
 };
 
-static void tracehook_report_syscall_bk(struct pt_regs *regs,
-				     enum ptrace_syscall_dir dir)
-{
-	int regno,ret,sys;
-	unsigned long saved_reg;
-
-	/*
-	 * A scratch register (ip(r12) on AArch32, x7 on AArch64) is
-	 * used to denote syscall entry/exit:
-	 */
-	regno = (is_compat_task() ? 12 : 7);
-	saved_reg = regs->regs[regno];
-	regs->regs[regno] = dir;
-
-	if (dir == PTRACE_SYSCALL_ENTER) {
-		ret=tracehook_report_syscall_entry(regs);
-		if ( ret ){
-			forget_syscall(regs);
-		}
-		regs->regs[regno] = saved_reg;
-	} else if (!test_thread_flag(TIF_SINGLESTEP)) {
-		sys=regs->regs[8];
-		//printk("mydebug !test_thread_flag,tracehook_report_syscall_exit,saved_reg:%d",sys);
-		//if( sys == 220)  //修改  clone is not here
-		tracehook_report_syscall_exit(regs, 0);
-		regs->regs[regno] = saved_reg;
-	} else {
-		regs->regs[regno] = saved_reg;
-
-		/*
-		 * Signal a pseudo-step exception since we are stepping but
-		 * tracer modifications to the registers may have rewound the
-		 * state machine.
-		 */
-		//printk("mydebug tracehook_report_syscall_exit step "); //不触发
-		tracehook_report_syscall_exit(regs, 1);
-	}
-}
-
 static void tracehook_report_syscall(struct pt_regs *regs,
 				     enum ptrace_syscall_dir dir)
 {

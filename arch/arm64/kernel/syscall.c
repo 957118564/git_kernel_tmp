@@ -105,8 +105,6 @@ static void el0_svc_common(struct pt_regs *regs, int scno, int sc_nr,
 	user_exit_irqoff();
 	local_daif_restore(DAIF_PROCCTX);
 
-	//修改  但是修改后出发频率不对，后期可以再验证
-	//printk("mydebug scno:%d",scno);
 	if (has_syscall_work(flags)) {
 		/* set default errno for user-issued syscall(-1) */
 		if (scno == NO_SYSCALL)

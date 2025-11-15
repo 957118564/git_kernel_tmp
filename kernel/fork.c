@@ -2073,6 +2073,7 @@ static __latent_entropy struct task_struct *copy_process(
 					      O_RDWR | O_CLOEXEC);
 		if (IS_ERR(pidfile)) {
 			put_unused_fd(pidfd);
+			retval = PTR_ERR(pidfile);
 			goto bad_fork_free_pid;
 		}
 		get_pid(pid);	/* held by pidfile now */
@@ -2188,10 +2189,6 @@ static __latent_entropy struct task_struct *copy_process(
 		goto bad_fork_cancel_cgroup;
 	}
 
-	/* past the last point of failure */
-	if (pidfile)
-		fd_install(pidfd, pidfile);
-
 	init_task_pid_links(p);
 	if (likely(p->pid)) {
 		ptrace_init_task(p, (clone_flags & CLONE_PTRACE) || trace);
@@ -2239,6 +2236,9 @@ static __latent_entropy struct task_struct *copy_process(
 	spin_unlock(&current->sighand->siglock);
 	syscall_tracepoint_update(p);
 	write_unlock_irq(&tasklist_lock);
+
+	if (pidfile)
+		fd_install(pidfd, pidfile);
 
 	proc_fork_connector(p);
 	cgroup_post_fork(p);
@@ -2340,7 +2340,6 @@ struct task_struct *fork_idle(int cpu)
 	return task;
 }
 
-extern int my_ignore_sig5_pid;
 /*
  *  Ok, this is the main fork-routine.
  *
@@ -2406,18 +2405,10 @@ long _do_fork(unsigned long clone_flags,
 	}
 
 	wake_up_new_task(p);
-	
-	// if (current->ptrace & PT_PTRACED) {
-	// if( my_ignore_sig5_pid !=0)
-	// 	printk("my_test new thread creat:%d,p->comm:%s,current:%d,current->comm:%s\n",
-	// 				p->pid,p->comm,current->pid,current->comm);
-	// }
 
 	/* forking complete and child started to run, tell ptracer */
-	if (unlikely(trace)){
-		//printk("my_test trace\n");
+	if (unlikely(trace))
 		ptrace_event_pid(trace, pid);
-	}
 
 	if (clone_flags & CLONE_VFORK) {
 		if (!wait_for_vfork_done(p, &vfork))

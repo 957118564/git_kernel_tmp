@@ -586,20 +586,8 @@ ssize_t ksys_read(unsigned int fd, char __user *buf, size_t count)
 	return ret;
 }
 
-//修改
-#include <linux/tracehook.h>
-extern int  report_read_write_syscall; 
 SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
 {
-	if (current->ptrace & PT_PTRACED) {
-		if (report_read_write_syscall == 1){
-			// printk(KERN_INFO "Process %d is being traced!\n", current->pid);
-			// #define PTRACE_EVENT_SECCOMP	7
-			// ptrace_notify((event << 8) | SIGTRAP, message);
-			// ptrace_event_pid(PTRACE_EVENT_VFORK, current->pid);
-			ptrace_report_syscall( 0);
-		}
-	}
 	return ksys_read(fd, buf, count);
 }
 
@@ -622,13 +610,6 @@ ssize_t ksys_write(unsigned int fd, const char __user *buf, size_t count)
 SYSCALL_DEFINE3(write, unsigned int, fd, const char __user *, buf,
 		size_t, count)
 {
-	if (current->ptrace & PT_PTRACED) {
-		if (report_read_write_syscall == 1){
-			// printk(KERN_INFO "Process %d is being traced!\n", current->pid);
-			// #define PTRACE_EVENT_SECCOMP	7
-			ptrace_report_syscall((struct pt_regs *) NULL );
-		}
-	}
 	return ksys_write(fd, buf, count);
 }
 
