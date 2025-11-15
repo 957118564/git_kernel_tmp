@@ -1,33 +1,27 @@
-cmd_scripts/kconfig/conf.o := clang -Wp,-MD,scripts/kconfig/.conf.o.d -Iscripts/kconfig -Wall -Wmissing-prototypes -Wstrict-prototypes -O2 -fomit-frame-pointer -std=gnu89 -Wno-unused-value -Wno-unused-parameter -Wno-missing-field-initializers -Wno-unknown-warning-option -DLOCALE -c -o scripts/kconfig/conf.o ../scripts/kconfig/conf.c
+cmd_scripts/kconfig/conf.o := gcc -Wp,-MD,scripts/kconfig/.conf.o.d -Iscripts/kconfig -Wall -Wmissing-prototypes -Wstrict-prototypes -O2 -fomit-frame-pointer -std=gnu89 -c -o scripts/kconfig/conf.o ../scripts/kconfig/conf.c
 
 source_scripts/kconfig/conf.o := ../scripts/kconfig/conf.c
 
 deps_scripts/kconfig/conf.o := \
-    $(wildcard include/config/seed.h) \
-    $(wildcard include/config/allconfig.h) \
-    $(wildcard include/config/nosilentupdate.h) \
-  /usr/include/locale.h \
+  /usr/include/stdc-predef.h \
+  /usr/include/ctype.h \
   /usr/include/features.h \
   /usr/include/features-time64.h \
   /usr/include/x86_64-linux-gnu/bits/wordsize.h \
   /usr/include/x86_64-linux-gnu/bits/timesize.h \
-  /usr/include/stdc-predef.h \
   /usr/include/x86_64-linux-gnu/sys/cdefs.h \
   /usr/include/x86_64-linux-gnu/bits/long-double.h \
   /usr/include/x86_64-linux-gnu/gnu/stubs.h \
   /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \
-  /data/tsinghua/android_kernel/prebuilts/clang20/lib/clang/20/include/stddef.h \
-  /data/tsinghua/android_kernel/prebuilts/clang20/lib/clang/20/include/__stddef_null.h \
-  /usr/include/x86_64-linux-gnu/bits/locale.h \
-  /usr/include/x86_64-linux-gnu/bits/types/locale_t.h \
-  /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h \
-  /usr/include/ctype.h \
   /usr/include/x86_64-linux-gnu/bits/types.h \
   /usr/include/x86_64-linux-gnu/bits/typesizes.h \
   /usr/include/x86_64-linux-gnu/bits/time64.h \
   /usr/include/x86_64-linux-gnu/bits/endian.h \
   /usr/include/x86_64-linux-gnu/bits/endianness.h \
-  /data/tsinghua/android_kernel/prebuilts/clang20/lib/clang/20/include/limits.h \
+  /usr/include/x86_64-linux-gnu/bits/types/locale_t.h \
+  /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/limits.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/syslimits.h \
   /usr/include/limits.h \
   /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \
   /usr/include/x86_64-linux-gnu/bits/posix1_lim.h \
@@ -37,9 +31,8 @@ deps_scripts/kconfig/conf.o := \
   /usr/include/x86_64-linux-gnu/bits/pthread_stack_min.h \
   /usr/include/x86_64-linux-gnu/bits/posix2_lim.h \
   /usr/include/stdio.h \
-  /data/tsinghua/android_kernel/prebuilts/clang20/lib/clang/20/include/__stddef_size_t.h \
-  /data/tsinghua/android_kernel/prebuilts/clang20/lib/clang/20/include/stdarg.h \
-  /data/tsinghua/android_kernel/prebuilts/clang20/lib/clang/20/include/__stdarg___gnuc_va_list.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdarg.h \
   /usr/include/x86_64-linux-gnu/bits/types/__fpos_t.h \
   /usr/include/x86_64-linux-gnu/bits/types/__mbstate_t.h \
   /usr/include/x86_64-linux-gnu/bits/types/__fpos64_t.h \
@@ -50,9 +43,10 @@ deps_scripts/kconfig/conf.o := \
   /usr/include/x86_64-linux-gnu/bits/stdio_lim.h \
   /usr/include/x86_64-linux-gnu/bits/floatn.h \
   /usr/include/x86_64-linux-gnu/bits/floatn-common.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio2-decl.h \
   /usr/include/x86_64-linux-gnu/bits/stdio.h \
+  /usr/include/x86_64-linux-gnu/bits/stdio2.h \
   /usr/include/stdlib.h \
-  /data/tsinghua/android_kernel/prebuilts/clang20/lib/clang/20/include/__stddef_wchar_t.h \
   /usr/include/x86_64-linux-gnu/bits/waitflags.h \
   /usr/include/x86_64-linux-gnu/bits/waitstatus.h \
   /usr/include/x86_64-linux-gnu/sys/types.h \
@@ -70,6 +64,8 @@ deps_scripts/kconfig/conf.o := \
   /usr/include/x86_64-linux-gnu/bits/types/__sigset_t.h \
   /usr/include/x86_64-linux-gnu/bits/types/struct_timeval.h \
   /usr/include/x86_64-linux-gnu/bits/types/struct_timespec.h \
+  /usr/include/x86_64-linux-gnu/bits/select2.h \
+  /usr/include/x86_64-linux-gnu/bits/select-decl.h \
   /usr/include/x86_64-linux-gnu/bits/pthreadtypes.h \
   /usr/include/x86_64-linux-gnu/bits/thread-shared-types.h \
   /usr/include/x86_64-linux-gnu/bits/pthreadtypes-arch.h \
@@ -79,8 +75,11 @@ deps_scripts/kconfig/conf.o := \
   /usr/include/alloca.h \
   /usr/include/x86_64-linux-gnu/bits/stdlib-bsearch.h \
   /usr/include/x86_64-linux-gnu/bits/stdlib-float.h \
+  /usr/include/x86_64-linux-gnu/bits/stdlib.h \
   /usr/include/string.h \
   /usr/include/strings.h \
+  /usr/include/x86_64-linux-gnu/bits/strings_fortified.h \
+  /usr/include/x86_64-linux-gnu/bits/string_fortified.h \
   /usr/include/time.h \
   /usr/include/x86_64-linux-gnu/bits/time.h \
   /usr/include/x86_64-linux-gnu/bits/types/struct_tm.h \
@@ -91,6 +90,8 @@ deps_scripts/kconfig/conf.o := \
   /usr/include/x86_64-linux-gnu/bits/confname.h \
   /usr/include/x86_64-linux-gnu/bits/getopt_posix.h \
   /usr/include/x86_64-linux-gnu/bits/getopt_core.h \
+  /usr/include/x86_64-linux-gnu/bits/unistd.h \
+  /usr/include/x86_64-linux-gnu/bits/unistd-decl.h \
   /usr/include/x86_64-linux-gnu/bits/unistd_ext.h \
   /usr/include/getopt.h \
   /usr/include/x86_64-linux-gnu/bits/getopt_ext.h \
@@ -106,20 +107,11 @@ deps_scripts/kconfig/conf.o := \
   /usr/include/asm-generic/errno-base.h \
   ../scripts/kconfig/lkc.h \
     $(wildcard include/config/prefix.h) \
-    $(wildcard include/config/list.h) \
-    $(wildcard include/config/y.h) \
   ../scripts/kconfig/expr.h \
-    $(wildcard include/config/config.h) \
   /usr/include/assert.h \
   ../scripts/kconfig/list.h \
-  /data/tsinghua/android_kernel/prebuilts/clang20/lib/clang/20/include/stdbool.h \
-  /usr/include/libintl.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/stdbool.h \
   ../scripts/kconfig/lkc_proto.h \
-  /data/tsinghua/android_kernel/prebuilts/clang20/lib/clang/20/include/__stdarg_header_macro.h \
-  /data/tsinghua/android_kernel/prebuilts/clang20/lib/clang/20/include/__stdarg_va_list.h \
-  /data/tsinghua/android_kernel/prebuilts/clang20/lib/clang/20/include/__stdarg_va_arg.h \
-  /data/tsinghua/android_kernel/prebuilts/clang20/lib/clang/20/include/__stdarg___va_copy.h \
-  /data/tsinghua/android_kernel/prebuilts/clang20/lib/clang/20/include/__stdarg_va_copy.h \
 
 scripts/kconfig/conf.o: $(deps_scripts/kconfig/conf.o)
 

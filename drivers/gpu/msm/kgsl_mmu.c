@@ -1,27 +1,12 @@
-/* Copyright (c) 2002,2007-2017,2020-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 and
- * only version 2 as published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Copyright (c) 2002,2007-2020, The Linux Foundation. All rights reserved.
  */
-#include <linux/export.h>
-#include <linux/types.h>
-#include <linux/device.h>
-#include <linux/spinlock.h>
-#include <linux/genalloc.h>
-#include <linux/slab.h>
-#include <linux/sched.h>
-#include <linux/types.h>
 
-#include "kgsl.h"
-#include "kgsl_mmu.h"
+#include <linux/slab.h>
+
 #include "kgsl_device.h"
+#include "kgsl_mmu.h"
 #include "kgsl_sharedmem.h"
 
 static void pagetable_remove_sysfs_objects(struct kgsl_pagetable *pagetable);
@@ -98,7 +83,7 @@ sysfs_show_entries(struct kobject *kobj,
 	if (pt) {
 		unsigned int val = atomic_read(&pt->stats.entries);
 
-		ret += snprintf(buf, PAGE_SIZE, "%d\n", val);
+		ret += scnprintf(buf, PAGE_SIZE, "%d\n", val);
 	}
 
 	kgsl_put_pagetable(pt);
@@ -118,7 +103,7 @@ sysfs_show_mapped(struct kobject *kobj,
 	if (pt) {
 		uint64_t val = atomic_long_read(&pt->stats.mapped);
 
-		ret += snprintf(buf, PAGE_SIZE, "%llu\n", val);
+		ret += scnprintf(buf, PAGE_SIZE, "%llu\n", val);
 	}
 
 	kgsl_put_pagetable(pt);
@@ -138,7 +123,7 @@ sysfs_show_max_mapped(struct kobject *kobj,
 	if (pt) {
 		uint64_t val = atomic_long_read(&pt->stats.max_mapped);
 
-		ret += snprintf(buf, PAGE_SIZE, "%llu\n", val);
+		ret += scnprintf(buf, PAGE_SIZE, "%llu\n", val);
 	}
 
 	kgsl_put_pagetable(pt);
@@ -440,7 +425,7 @@ void kgsl_mmu_put_gpuaddr(struct kgsl_memdesc *memdesc)
 		return;
 
 	if (!kgsl_memdesc_is_global(memdesc) &&
-		(KGSL_MEMDESC_MAPPED & memdesc->priv))
+			!kgsl_memdesc_is_reclaimed(memdesc))
 		unmap_fail = kgsl_mmu_unmap(pagetable, memdesc);
 
 	/*
@@ -451,16 +436,10 @@ void kgsl_mmu_put_gpuaddr(struct kgsl_memdesc *memdesc)
 	if (PT_OP_VALID(pagetable, put_gpuaddr) && (unmap_fail == 0))
 		pagetable->pt_ops->put_gpuaddr(memdesc);
 
-	memdesc->pagetable = NULL;
-
-	/*
-	 * If SVM tries to take a GPU address it will lose the race until the
-	 * gpuaddr returns to zero so we shouldn't need to worry about taking a
-	 * lock here
-	 */
 	if (!kgsl_memdesc_is_global(memdesc))
 		memdesc->gpuaddr = 0;
 
+	memdesc->pagetable = NULL;
 }
 EXPORT_SYMBOL(kgsl_mmu_put_gpuaddr);
 
@@ -613,11 +592,10 @@ enum kgsl_mmutype kgsl_mmu_get_mmutype(struct kgsl_device *device)
 EXPORT_SYMBOL(kgsl_mmu_get_mmutype);
 
 bool kgsl_mmu_gpuaddr_in_range(struct kgsl_pagetable *pagetable,
-		uint64_t gpuaddr, uint64_t size)
+		uint64_t gpuaddr)
 {
 	if (PT_OP_VALID(pagetable, addr_in_range))
-		return pagetable->pt_ops->addr_in_range(pagetable,
-				gpuaddr, size);
+		return pagetable->pt_ops->addr_in_range(pagetable, gpuaddr);
 
 	return false;
 }
@@ -653,7 +631,7 @@ EXPORT_SYMBOL(kgsl_mmu_get_qtimer_global_entry);
  */
 
 static bool nommu_gpuaddr_in_range(struct kgsl_pagetable *pagetable,
-		uint64_t gpuaddr, uint64_t size)
+		uint64_t gpuaddr)
 {
 	return (gpuaddr != 0) ? true : false;
 }
@@ -661,11 +639,9 @@ static bool nommu_gpuaddr_in_range(struct kgsl_pagetable *pagetable,
 static int nommu_get_gpuaddr(struct kgsl_pagetable *pagetable,
 		struct kgsl_memdesc *memdesc)
 {
-	if (memdesc->sgt->nents > 1) {
-		WARN_ONCE(1,
-			"Attempt to map non-contiguous memory with NOMMU\n");
+	if (WARN_ONCE(memdesc->sgt->nents > 1,
+		"Attempt to map non-contiguous memory with NOMMU\n"))
 		return -EINVAL;
-	}
 
 	memdesc->gpuaddr = (uint64_t) sg_phys(memdesc->sgt->sgl);
 
@@ -750,31 +726,10 @@ static struct {
 	{ "nommu", KGSL_MMU_TYPE_NONE, &kgsl_nommu_ops },
 };
 
-int kgsl_mmu_probe(struct kgsl_device *device, char *mmutype)
+int kgsl_mmu_probe(struct kgsl_device *device)
 {
 	struct kgsl_mmu *mmu = &device->mmu;
 	int ret, i;
-
-	if (mmutype != NULL) {
-		for (i = 0; i < ARRAY_SIZE(kgsl_mmu_subtypes); i++) {
-			if (strcmp(kgsl_mmu_subtypes[i].name, mmutype))
-				continue;
-
-			ret = kgsl_mmu_subtypes[i].ops->probe(device);
-
-			if (ret == 0) {
-				mmu->type = kgsl_mmu_subtypes[i].type;
-				mmu->mmu_ops = kgsl_mmu_subtypes[i].ops;
-
-				if (MMU_OP_VALID(mmu, mmu_init))
-					return mmu->mmu_ops->mmu_init(mmu);
-			}
-
-			return ret;
-		}
-
-		KGSL_CORE_ERR("mmu: MMU type '%s' unknown\n", mmutype);
-	}
 
 	for (i = 0; i < ARRAY_SIZE(kgsl_mmu_subtypes); i++) {
 		ret = kgsl_mmu_subtypes[i].ops->probe(device);
@@ -790,7 +745,7 @@ int kgsl_mmu_probe(struct kgsl_device *device, char *mmutype)
 		}
 	}
 
-	KGSL_CORE_ERR("mmu: couldn't detect any known MMU types\n");
+	dev_err(device->dev, "mmu: couldn't detect any known MMU types\n");
 	return -ENODEV;
 }
 EXPORT_SYMBOL(kgsl_mmu_probe);

@@ -1,13 +1,6 @@
-/* Copyright (c) 2014-2018, 2020, The Linux Foundation. All rights reserved.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 and
- * only version 2 as published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Copyright (c) 2014-2018, 2020, The Linux Foundation. All rights reserved.
  */
 
 #include <linux/list_sort.h>
@@ -16,6 +9,8 @@
 #include <linux/slab.h>
 #include <linux/types.h>
 #include <linux/msm-bus.h>
+#define CREATE_TRACE_POINTS
+#include <trace/events/trace_msm_bus.h>
 
 struct node_vote_info {
 	int id;
@@ -129,7 +124,7 @@ static bool do_compare_op(u64 op1, u64 op2, int op)
 		ret = true;
 		break;
 	default:
-		pr_info("Invalid OP %d", op);
+		pr_info("Invalid OP %d\n", op);
 		break;
 	}
 	return ret;
@@ -195,7 +190,7 @@ static bool check_rule(struct rules_def *rule,
 		break;
 	}
 	default:
-		pr_err("Unsupported op %d", rule->rule_ops.op);
+		pr_err("Unsupported op %d\n", rule->rule_ops.op);
 		break;
 	}
 	return ret;
@@ -213,6 +208,11 @@ static void match_rule(struct rule_update_path_info *inp_node,
 				continue;
 
 			if (check_rule(rule, inp_node)) {
+				trace_bus_rules_matches(
+				(node->cur_rule ?
+					node->cur_rule->rule_id : -1),
+				inp_node->id, inp_node->ab,
+				inp_node->ib, inp_node->clk);
 				if (rule->state ==
 					RULE_STATE_NOT_APPLIED)
 					rule->state_change = true;
@@ -375,7 +375,7 @@ static void print_rules(struct rule_node_info *node_it)
 	int i;
 
 	if (!node_it) {
-		pr_err("%s: no node for found", __func__);
+		pr_err("%s: no node for found\n", __func__);
 		return;
 	}
 
@@ -465,7 +465,7 @@ static int copy_rule(struct bus_rule_type *src, struct rules_def *node_rule,
 			(sizeof(int) * node_rule->rule_ops.num_src),
 							GFP_KERNEL);
 	if (!node_rule->rule_ops.src_id) {
-		pr_err("%s:Failed to allocate for src_id",
+		pr_err("%s:Failed to allocate for src_id\n",
 					__func__);
 		return -ENOMEM;
 	}
@@ -488,7 +488,7 @@ static int copy_rule(struct bus_rule_type *src, struct rules_def *node_rule,
 		(sizeof(struct node_vote_info) * node_rule->rule_ops.num_src),
 							GFP_KERNEL);
 	if (!node_rule->src_info) {
-		pr_err("%s:Failed to allocate for src_id",
+		pr_err("%s:Failed to allocate for src_id\n",
 						__func__);
 		return -ENOMEM;
 	}
@@ -526,7 +526,7 @@ static bool __rule_register(int num_rules, struct bus_rule_type *rule,
 
 			node = gen_node(id, nb);
 			if (!node) {
-				pr_info("Error getting rule");
+				pr_info("Error getting rule\n");
 				reg_success = false;
 				goto exit_rule_register;
 			}
@@ -538,7 +538,7 @@ static bool __rule_register(int num_rules, struct bus_rule_type *rule,
 			}
 
 			if (copy_rule(&rule[i], node_rule, nb)) {
-				pr_err("Error copying rule");
+				pr_err("Error copying rule\n");
 				reg_success = false;
 				goto exit_rule_register;
 			}
@@ -600,7 +600,7 @@ static bool __rule_unregister(int num_rules, struct bus_rule_type *rule,
 	if (nb) {
 		node = get_node(NB_ID, nb);
 		if (!node) {
-			pr_err("%s: Can't find node", __func__);
+			pr_err("%s: Can't find node\n", __func__);
 			goto exit_unregister_rule;
 		}
 		match_found = true;
@@ -647,7 +647,7 @@ static bool __rule_unregister(int num_rules, struct bus_rule_type *rule,
 	list_for_each_entry_safe(node, node_tmp,
 					&node_list, link) {
 		if (!node->num_rules) {
-			pr_debug("Deleting Rule node %d", node->id);
+			pr_debug("Deleting Rule node %d\n", node->id);
 			list_del(&node->link);
 			kfree(node);
 		}

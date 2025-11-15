@@ -8,6 +8,7 @@
  * interface.
  *
  * Copyright (C) 2010 IBM Corperation
+ * Copyright (C) 2021 XiaoMi, Inc.
  *
  * Author: John Stultz <john.stultz@linaro.org>
  *
@@ -15,6 +16,7 @@
  * it under the terms of the GNU General Public License version 2 as
  * published by the Free Software Foundation.
  */
+#define ENABLE_ALARMTIMER_RECORD
 #include <linux/time.h>
 #include <linux/hrtimer.h>
 #include <linux/timerqueue.h>
@@ -29,12 +31,27 @@
 #include <linux/freezer.h>
 #include <linux/compat.h>
 #include <linux/module.h>
+#ifdef ENABLE_ALARMTIMER_RECORD
+#include <linux/proc_fs.h>
+#include <linux/slab.h>
+
 
 #include "posix-timers.h"
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/alarmtimer.h>
+#define ALARMTIMER_RECORD_MAX	500
+static DEFINE_SPINLOCK(alarmtimer_lock);
+struct alarmtimer_record_buff {
+	char alarmtimer_set_msg[250];
+	struct timespec alarmtimer_set_time;
+};
 
+static struct alarmtimer_record_buff alarmtimer_set_record_buff[ALARMTIMER_RECORD_MAX];
+static u32 alarmtimer_num = 0;
+static u32 index_head = 0;
+static u32 index_tail = 0;
+#endif
 /**
  * struct alarm_base - Alarm timer bases
  * @lock:		Lock for syncrhonized access to the base
@@ -64,19 +81,38 @@ static struct wakeup_source *ws;
 static struct rtc_timer		rtctimer;
 static struct rtc_device	*rtcdev;
 static DEFINE_SPINLOCK(rtcdev_lock);
+bool alarm_fired;
 
-static void alarmtimer_triggered_func(void *p)
+#ifdef ENABLE_ALARMTIMER_RECORD
+static void alarmtimer_collect(struct alarm *alarm)
 {
-	struct rtc_device *rtc = rtcdev;
+	static int m = 0;
+	char alarmtimer_creator[30] = {0};
 
-	if (!(rtc->irq_data & RTC_AF))
+	if (!spin_trylock(&alarmtimer_lock))
 		return;
-	__pm_wakeup_event(ws, 2 * MSEC_PER_SEC);
-}
 
-static struct rtc_task alarmtimer_rtc_task = {
-	.func = alarmtimer_triggered_func
-};
+	snprintf(alarmtimer_creator, sizeof(alarmtimer_creator), "%s", current->comm);
+	index_tail = m;
+	pr_info("Alarmtimer { %s', '%llu'}\n", alarmtimer_creator, ktime_to_ms(alarm->node.expires));
+	getnstimeofday(&alarmtimer_set_record_buff[m].alarmtimer_set_time);
+	sprintf(alarmtimer_set_record_buff[m++].alarmtimer_set_msg, "%s, %llu", alarmtimer_creator, ktime_to_ms(alarm->node.expires));
+
+	if(m >= ALARMTIMER_RECORD_MAX) {
+		m = 0;
+	}
+
+	alarmtimer_num++;
+	if (alarmtimer_num >= ALARMTIMER_RECORD_MAX) {
+		alarmtimer_num = ALARMTIMER_RECORD_MAX;
+		index_head = index_tail + 1;
+		if (index_head >= ALARMTIMER_RECORD_MAX)
+			index_head = 0;
+	}
+
+	spin_unlock(&alarmtimer_lock);
+}
+#endif
 
 /**
  * alarmtimer_get_rtcdev - Return selected rtcdevice
@@ -88,7 +124,7 @@ static struct rtc_task alarmtimer_rtc_task = {
 struct rtc_device *alarmtimer_get_rtcdev(void)
 {
 	unsigned long flags;
-	struct rtc_device *ret = NULL;
+	struct rtc_device *ret;
 
 	spin_lock_irqsave(&rtcdev_lock, flags);
 	ret = rtcdev;
@@ -104,7 +140,6 @@ static int alarmtimer_rtc_add_device(struct device *dev,
 	unsigned long flags;
 	struct rtc_device *rtc = to_rtc_device(dev);
 	struct wakeup_source *__ws;
-	struct platform_device *pdev;
 	int ret = 0;
 
 	if (rtcdev)
@@ -112,47 +147,30 @@ static int alarmtimer_rtc_add_device(struct device *dev,
 
 	if (!rtc->ops->set_alarm)
 		return -1;
+	if (!device_may_wakeup(rtc->dev.parent))
+		return -1;
 
 	__ws = wakeup_source_register(dev, "alarmtimer");
-	pdev = platform_device_register_data(dev, "alarmtimer",
-					     PLATFORM_DEVID_AUTO, NULL, 0);
 
 	spin_lock_irqsave(&rtcdev_lock, flags);
-	if (__ws && !IS_ERR(pdev) && !rtcdev) {
+	if (!rtcdev) {
 		if (!try_module_get(rtc->owner)) {
 			ret = -1;
 			goto unlock;
 		}
-
-		ret = rtc_irq_register(rtc, &alarmtimer_rtc_task);
-		if (ret)
-			goto unlock;
 
 		rtcdev = rtc;
 		/* hold a reference so it doesn't go away */
 		get_device(dev);
 		ws = __ws;
 		__ws = NULL;
-		pdev = NULL;
-	} else {
-		ret = -1;
 	}
-
 unlock:
 	spin_unlock_irqrestore(&rtcdev_lock, flags);
 
-	platform_device_unregister(pdev);
 	wakeup_source_unregister(__ws);
-	return ret;
-}
 
-static void alarmtimer_rtc_remove_device(struct device *dev,
-				struct class_interface *class_intf)
-{
-	if (rtcdev && dev == &rtcdev->dev) {
-		rtc_irq_unregister(rtcdev, &alarmtimer_rtc_task);
-		rtcdev = NULL;
-	}
+	return ret;
 }
 
 static inline void alarmtimer_rtc_timer_init(void)
@@ -162,7 +180,6 @@ static inline void alarmtimer_rtc_timer_init(void)
 
 static struct class_interface alarmtimer_rtc_interface = {
 	.add_dev = &alarmtimer_rtc_add_device,
-	.remove_dev = &alarmtimer_rtc_remove_device,
 };
 
 static int alarmtimer_rtc_interface_setup(void)
@@ -199,6 +216,13 @@ static void alarmtimer_enqueue(struct alarm_base *base, struct alarm *alarm)
 	if (alarm->state & ALARMTIMER_STATE_ENQUEUED)
 		timerqueue_del(&base->timerqueue, &alarm->node);
 
+#ifdef ENABLE_ALARMTIMER_RECORD
+	alarmtimer_collect(alarm);
+#endif
+	pr_info("alarmtimer_enqueue: comm:%s pid:%d exp:%llu func:%pf\n",
+		current->comm, current->pid,
+		ktime_to_ms(alarm->node.expires), alarm->function);
+		//WARN(1, "alarmtimer_enqueue:   %llu", ktime_to_ms(alarm->node.expires));
 	timerqueue_add(&base->timerqueue, &alarm->node);
 	alarm->state |= ALARMTIMER_STATE_ENQUEUED;
 }
@@ -243,6 +267,7 @@ static enum hrtimer_restart alarmtimer_fired(struct hrtimer *timer)
 	alarmtimer_dequeue(base, alarm);
 	spin_unlock_irqrestore(&base->lock, flags);
 
+	pr_info("[oem][alarm]: type=%d, func=%pf\n", alarm->type, alarm->function);
 	if (alarm->function)
 		restart = alarm->function(alarm, base->gettime());
 
@@ -284,6 +309,7 @@ static int alarmtimer_suspend(struct device *dev)
 	struct rtc_device *rtc;
 	unsigned long flags;
 	struct rtc_time tm;
+	struct alarm *min_timer = NULL;
 
 	spin_lock_irqsave(&freezer_delta_lock, flags);
 	min = freezer_delta;
@@ -310,6 +336,7 @@ static int alarmtimer_suspend(struct device *dev)
 			continue;
 		delta = ktime_sub(next->expires, base->gettime());
 		if (!min || (delta < min)) {
+			min_timer = (struct alarm *)next;
 			expires = next->expires;
 			min = delta;
 			type = i;
@@ -319,7 +346,10 @@ static int alarmtimer_suspend(struct device *dev)
 		return 0;
 
 	if (ktime_to_ns(min) < 2 * NSEC_PER_SEC) {
-		__pm_wakeup_event(ws, ktime_to_ms(min) + 1);
+		__pm_wakeup_event(ws, 2 * MSEC_PER_SEC);
+		if (min_timer) {
+			pr_info("[oem][alarm]: [%p]type=%d, func=%pf\n", min_timer, min_timer->type, min_timer->function);
+		}
 		return -EBUSY;
 	}
 
@@ -508,35 +538,11 @@ u64 alarm_forward(struct alarm *alarm, ktime_t now, ktime_t interval)
 }
 EXPORT_SYMBOL_GPL(alarm_forward);
 
-static u64 __alarm_forward_now(struct alarm *alarm, ktime_t interval, bool throttle)
-{
-	struct alarm_base *base = &alarm_bases[alarm->type];
-	ktime_t now = base->gettime();
-
-	if (IS_ENABLED(CONFIG_HIGH_RES_TIMERS) && throttle) {
-		/*
-		 * Same issue as with posix_timer_fn(). Timers which are
-		 * periodic but the signal is ignored can starve the system
-		 * with a very small interval. The real fix which was
-		 * promised in the context of posix_timer_fn() never
-		 * materialized, but someone should really work on it.
-		 *
-		 * To prevent DOS fake @now to be 1 jiffie out which keeps
-		 * the overrun accounting correct but creates an
-		 * inconsistency vs. timer_gettime(2).
-		 */
-		ktime_t kj = NSEC_PER_SEC / HZ;
-
-		if (interval < kj)
-			now = ktime_add(now, kj);
-	}
-
-	return alarm_forward(alarm, now, interval);
-}
-
 u64 alarm_forward_now(struct alarm *alarm, ktime_t interval)
 {
-	return __alarm_forward_now(alarm, interval, false);
+	struct alarm_base *base = &alarm_bases[alarm->type];
+
+	return alarm_forward(alarm, base->gettime(), interval);
 }
 EXPORT_SYMBOL_GPL(alarm_forward_now);
 
@@ -610,10 +616,9 @@ static enum alarmtimer_restart alarm_handle_timer(struct alarm *alarm,
 	if (posix_timer_event(ptr, si_private) && ptr->it_interval) {
 		/*
 		 * Handle ignored signals and rearm the timer. This will go
-		 * away once we handle ignored signals proper. Ensure that
-		 * small intervals cannot starve the system.
+		 * away once we handle ignored signals proper.
 		 */
-		ptr->it_overrun += __alarm_forward_now(alarm, ptr->it_interval, true);
+		ptr->it_overrun += alarm_forward_now(alarm, ptr->it_interval);
 		++ptr->it_requeue_pending;
 		ptr->it_active = 1;
 		result = ALARMTIMER_RESTART;
@@ -879,9 +884,9 @@ static int alarm_timer_nsleep(const clockid_t which_clock, int flags,
 	if (flags == TIMER_ABSTIME)
 		return -ERESTARTNOHAND;
 
+	restart->fn = alarm_timer_nsleep_restart;
 	restart->nanosleep.clockid = type;
 	restart->nanosleep.expires = exp;
-	set_restart_fn(restart, alarm_timer_nsleep_restart);
 	return ret;
 }
 
@@ -914,6 +919,51 @@ static struct platform_driver alarmtimer_driver = {
 		.pm = &alarmtimer_pm_ops,
 	}
 };
+#ifdef ENABLE_ALARMTIMER_RECORD
+static int alarmtimer_seq_show(struct seq_file *seq, void *v)
+{
+	struct rtc_time tm;
+	int i = 0;
+
+	spin_lock(&alarmtimer_lock);
+	if (alarmtimer_num < ALARMTIMER_RECORD_MAX) {
+		for (i = 0; i < alarmtimer_num; i++) {
+			rtc_time_to_tm(alarmtimer_set_record_buff[i].alarmtimer_set_time.tv_sec, &tm);
+			seq_printf(seq, "%d-%02d-%02d %02d:%02d:%02d UTC - Alarmtimer { %s }\n",
+					tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec,
+					alarmtimer_set_record_buff[i].alarmtimer_set_msg);
+		}
+	} else {
+		for (i = index_head; i < ALARMTIMER_RECORD_MAX; i++) {
+			rtc_time_to_tm(alarmtimer_set_record_buff[i].alarmtimer_set_time.tv_sec, &tm);
+			seq_printf(seq, "%d-%02d-%02d %02d:%02d:%02d UTC - Alarmtimer { %s }\n",
+					tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec,
+					alarmtimer_set_record_buff[i].alarmtimer_set_msg);
+		}
+
+		for (i = 0; i<= index_tail; i++) {
+			rtc_time_to_tm(alarmtimer_set_record_buff[i].alarmtimer_set_time.tv_sec, &tm);
+			seq_printf(seq, "%d-%02d-%02d %02d:%02d:%02d UTC - Alarmtimer { %s }\n",
+					tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec,
+					alarmtimer_set_record_buff[i].alarmtimer_set_msg);
+		}
+	}
+	spin_unlock(&alarmtimer_lock);
+	return 0;
+}
+
+static int alarmtimer_record_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, alarmtimer_seq_show, NULL);
+}
+
+static const struct file_operations alarmtimer_records_fileops = {
+	.open           = alarmtimer_record_open,
+	.read           = seq_read,
+	.llseek         = seq_lseek,
+	.release        = single_release,
+};
+#endif
 
 /**
  * alarmtimer_init - Initialize alarm timer code
@@ -923,8 +973,12 @@ static struct platform_driver alarmtimer_driver = {
  */
 static int __init alarmtimer_init(void)
 {
-	int error;
+	struct platform_device *pdev;
+	int error = 0;
 	int i;
+	#ifdef ENABLE_ALARMTIMER_RECORD
+	struct proc_dir_entry *entry;
+	#endif
 
 	alarmtimer_rtc_timer_init();
 
@@ -946,7 +1000,21 @@ static int __init alarmtimer_init(void)
 	if (error)
 		goto out_if;
 
+	pdev = platform_device_register_simple("alarmtimer", -1, NULL, 0);
+	if (IS_ERR(pdev)) {
+		error = PTR_ERR(pdev);
+		goto out_drv;
+	}
+	
+	#ifdef ENABLE_ALARMTIMER_RECORD
+	entry = proc_create("alarmtimer_records", 0, NULL, &alarmtimer_records_fileops);
+	if (!entry)
+		printk(KERN_ERR "kobject_uevent: unable to create uevents_records!\n");
+	#endif
 	return 0;
+
+out_drv:
+	platform_driver_unregister(&alarmtimer_driver);
 out_if:
 	alarmtimer_rtc_interface_remove();
 	return error;

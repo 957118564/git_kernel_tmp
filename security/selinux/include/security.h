@@ -15,6 +15,7 @@
 #include <linux/types.h>
 #include <linux/refcount.h>
 #include <linux/workqueue.h>
+#include "flask.h"
 
 #define SECSID_NULL			0x00000000 /* unspecified SID */
 #define SECSID_WILD			0xffffffff /* wildcard SID */
@@ -104,8 +105,6 @@ struct selinux_state {
 	bool initialized;
 	bool policycap[__POLICYDB_CAPABILITY_MAX];
 	bool android_netlink_route;
-	bool android_netlink_getneigh;
-
 	struct selinux_avc *avc;
 	struct selinux_ss *ss;
 };
@@ -183,13 +182,6 @@ static inline bool selinux_android_nlroute_getlink(void)
 	struct selinux_state *state = &selinux_state;
 
 	return state->android_netlink_route;
-}
-
-static inline bool selinux_android_nlroute_getneigh(void)
-{
-	struct selinux_state *state = &selinux_state;
-
-	return state->android_netlink_getneigh;
 }
 
 int security_mls_enabled(struct selinux_state *state);
@@ -408,5 +400,6 @@ extern void ebitmap_cache_init(void);
 extern void hashtab_cache_init(void);
 extern void selinux_nlmsg_init(void);
 extern int security_sidtab_hash_stats(struct selinux_state *state, char *page);
+extern void selinux_nlmsg_init(void);
 
 #endif /* _SELINUX_SECURITY_H_ */

@@ -1,14 +1,5 @@
-/* Copyright (c) 2014-2019, The Linux Foundation. All rights reserved.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 and
- * only version 2 as published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- */
+/* SPDX-License-Identifier: GPL-2.0 */
+/* Copyright (c) 2014-2020, The Linux Foundation. All rights reserved.*/
 
 #ifndef __MSM_PCIE_H
 #define __MSM_PCIE_H
@@ -21,13 +12,16 @@ enum msm_pcie_config {
 	MSM_PCIE_CONFIG_NO_CFG_RESTORE = 0x1,
 	MSM_PCIE_CONFIG_LINKDOWN = 0x2,
 	MSM_PCIE_CONFIG_NO_RECOVERY = 0x4,
+	MSM_PCIE_CONFIG_NO_L1SS_TO = 0x8,
 };
 
 enum msm_pcie_pm_opt {
+	MSM_PCIE_DRV_SUSPEND,
 	MSM_PCIE_SUSPEND,
 	MSM_PCIE_RESUME,
 	MSM_PCIE_DISABLE_PC,
 	MSM_PCIE_ENABLE_PC,
+	MSM_PCIE_HANDLE_LINKDOWN,
 };
 
 enum msm_pcie_event {
@@ -36,6 +30,8 @@ enum msm_pcie_event {
 	MSM_PCIE_EVENT_LINKUP = 0x2,
 	MSM_PCIE_EVENT_WAKEUP = 0x4,
 	MSM_PCIE_EVENT_L1SS_TIMEOUT = BIT(3),
+	MSM_PCIE_EVENT_DRV_CONNECT = BIT(4),
+	MSM_PCIE_EVENT_DRV_DISCONNECT = BIT(5),
 };
 
 enum msm_pcie_trigger {
@@ -61,18 +57,8 @@ struct msm_pcie_register_event {
 };
 
 #ifdef CONFIG_PCI_MSM_MSI
-void msm_msi_config_access(struct irq_domain *domain, bool allow);
-void msm_msi_config(struct irq_domain *domain);
 int msm_msi_init(struct device *dev);
 #else
-static inline void msm_msi_config_access(struct irq_domain *domain, bool allow)
-{
-}
-
-static inline void msm_msi_config(struct irq_domain *domain)
-{
-}
-
 static inline int msm_msi_init(struct device *dev)
 {
 	return -EINVAL;
@@ -91,7 +77,7 @@ static inline int msm_msi_init(struct device *dev)
 void msm_pcie_allow_l1(struct pci_dev *pci_dev);
 
 /**
- * msm_pcie_request_not_enter_l1 - keeps PCIe link out of L1
+ * msm_pcie_prevent_l1 - keeps PCIe link out of L1
  * @pci_dev:		client's pci device structure
  *
  * This function gives PCIe clients the control to exit and prevent the link
@@ -238,11 +224,11 @@ static inline int msm_pcie_pm_control(enum msm_pcie_pm_opt pm_opt, u32 busnr,
 	return -ENODEV;
 }
 
-static inline void msm_pcie_request_allow_l1(struct pci_dev *pci_dev)
+static inline void msm_pcie_allow_l1(struct pci_dev *pci_dev)
 {
 }
 
-static inline int msm_pcie_request_not_enter_l1(struct pci_dev *pci_dev)
+static inline int msm_pcie_prevent_l1(struct pci_dev *pci_dev)
 {
 	return -ENODEV;
 }

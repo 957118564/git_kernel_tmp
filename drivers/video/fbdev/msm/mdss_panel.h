@@ -1,15 +1,5 @@
-/* Copyright (c) 2008-2018, 2020, The Linux Foundation. All rights reserved.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 and
- * only version 2 as published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- */
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* Copyright (c) 2008-2018, 2020, The Linux Foundation. All rights reserved. */
 
 #ifndef MDSS_PANEL_H
 #define MDSS_PANEL_H
@@ -190,7 +180,6 @@ struct mdss_panel_cfg {
 
 #define MDP_INTF_DSI_CMD_FIFO_UNDERFLOW		0x0001
 #define MDP_INTF_DSI_VIDEO_FIFO_OVERFLOW	0x0002
-#define MDP_INTF_DSI_PANEL_DEAD			0x0003
 
 
 enum {
@@ -430,7 +419,6 @@ struct mdss_dsi_phy_ctrl {
 	bool reg_ldo_mode;
 
 	char timing_8996[40];/* 8996, 8 * 5 */
-	char timing_12nm[14]; /* 12nm PHY */
 	char regulator_len;
 	char strength_len;
 	char lanecfg_len;
@@ -519,7 +507,6 @@ struct mipi_panel_info {
 	char traffic_mode;
 	char frame_rate;
 	/* command mode */
-	char frame_rate_idle;
 	char interleave_max;
 	char insert_dcs_cmd;
 	char wr_mem_continue;
@@ -581,7 +568,7 @@ struct dynamic_fps_data {
  * @DFPS_IMMEDIATE_MULTI_UPDATE_MODE_CLK_HFP: update fps using both horizontal
  *  timings and clock.
  * @DFPS_IMMEDIATE_MULTI_MODE_HFP_CALC_CLK: update fps using both
- *  horizontal timings, clock need to be caculate base on new clock and
+ *  horizontal timings, clock need to be calculate base on new clock and
  *  porches.
  * @DFPS_MODE_MAX: defines maximum limit of supported modes.
  */
@@ -943,12 +930,6 @@ struct mdss_panel_info {
 	/* stores initial adaptive variable refresh vtotal value */
 	u32 saved_avr_vtotal;
 
-	/*
-	 * Skip panel reset during panel on/off.
-	 * Set for some in-cell panels
-	 */
-	bool skip_panel_reset;
-
 	/* HDR properties of display panel*/
 	struct mdss_panel_hdr_properties hdr_properties;
 
@@ -1010,7 +991,6 @@ struct mdss_panel_data {
 	 */
 	int (*event_handler)(struct mdss_panel_data *pdata, int e, void *arg);
 	struct device_node *(*get_fb_node)(struct platform_device *pdev);
-	bool (*get_idle)(struct mdss_panel_data *pdata);
 
 	struct list_head timings_list;
 	struct mdss_panel_timing *current_timing;
@@ -1046,10 +1026,6 @@ static inline u32 mdss_panel_get_framerate(struct mdss_panel_info *panel_info)
 {
 	u32 frame_rate, pixel_total;
 	u64 rate;
-	struct mdss_panel_data *panel_data =
-			container_of(panel_info, typeof(*panel_data),
-					panel_info);
-	bool idle = false;
 
 	if (panel_info == NULL)
 		return DEFAULT_FRAME_RATE;
@@ -1058,12 +1034,6 @@ static inline u32 mdss_panel_get_framerate(struct mdss_panel_info *panel_info)
 	case MIPI_VIDEO_PANEL:
 	case MIPI_CMD_PANEL:
 		frame_rate = panel_info->mipi.frame_rate;
-		if (panel_data->get_idle)
-			idle = panel_data->get_idle(panel_data);
-		if (idle)
-			frame_rate = panel_info->mipi.frame_rate_idle;
-		else
-			frame_rate = panel_info->mipi.frame_rate;
 		break;
 	case EDP_PANEL:
 		frame_rate = panel_info->edp.frame_rate;

@@ -7,7 +7,9 @@ Supported properties:
 - compatible
 	Usage:      required
 	Value type: <string>
-	Definition: Must be "qcom,refgen-regulator".
+	Definition: Must be one of: "qcom,refgen-regulator",
+		    "qcom,refgen-sdm845-regulator", or
+		    "qcom,refgen-kona-regulator".
 
 - reg
 	Usage:      required

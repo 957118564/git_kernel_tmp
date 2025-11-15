@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2010 Marco Stornelli <marco.stornelli@gmail.com>
+ * Copyright (C) 2021 XiaoMi, Inc.
  * Copyright (C) 2011 Kees Cook <keescook@chromium.org>
  * Copyright (C) 2011 Google, Inc.
  *
@@ -63,6 +64,11 @@ struct persistent_ram_zone {
 	size_t old_log_size;
 };
 
+struct pmsg_start_t {
+       size_t         start;
+       spinlock_t     lock;
+};
+
 struct persistent_ram_zone *persistent_ram_new(phys_addr_t start, size_t size,
 			u32 sig, struct persistent_ram_ecc_info *ecc_info,
 			unsigned int memtype, u32 flags);
@@ -80,8 +86,6 @@ void *persistent_ram_old(struct persistent_ram_zone *prz);
 void persistent_ram_free_old(struct persistent_ram_zone *prz);
 ssize_t persistent_ram_ecc_string(struct persistent_ram_zone *prz,
 	char *str, size_t len);
-
-void ramoops_console_write_buf(const char *buf, size_t size);
 
 /*
  * Ramoops platform data

@@ -19,7 +19,6 @@
 #include <linux/rbtree.h>
 #include <linux/slab.h>
 #include <linux/workqueue.h>
-#include <linux/sched.h>
 
 #include "power.h"
 
@@ -40,19 +39,23 @@ ssize_t pm_show_wakelocks(char *buf, bool show_active)
 {
 	struct rb_node *node;
 	struct wakelock *wl;
-	int len = 0;
+	char *str = buf;
+	char *end = buf + PAGE_SIZE;
 
 	mutex_lock(&wakelocks_lock);
 
 	for (node = rb_first(&wakelocks_tree); node; node = rb_next(node)) {
 		wl = rb_entry(node, struct wakelock, node);
 		if (wl->ws->active == show_active)
-			len += sysfs_emit_at(buf, len, "%s ", wl->name);
+			str += scnprintf(str, end - str, "%s ", wl->name);
 	}
-	len += sysfs_emit_at(buf, len, "\n");
+	if (str > buf)
+		str--;
+
+	str += scnprintf(str, end - str, "\n");
 
 	mutex_unlock(&wakelocks_lock);
-	return len;
+	return (str - buf);
 }
 
 #if CONFIG_PM_WAKELOCKS_LIMIT > 0
@@ -80,7 +83,7 @@ static inline void decrement_wakelocks_number(void) {}
 
 #ifdef CONFIG_PM_WAKELOCKS_GC
 #define WL_GC_COUNT_MAX	100
-#define WL_GC_TIME_SEC	60
+#define WL_GC_TIME_SEC	300
 
 static void __wakelocks_gc(struct work_struct *work);
 static LIST_HEAD(wakelocks_lru_list);
@@ -133,31 +136,9 @@ static void __wakelocks_gc(struct work_struct *work)
 
 static void wakelocks_gc(void)
 {
-	bool expedite;
-	int cpu = get_cpu();
-
-	/*
-	 * If the current CPU isn't occupied, go ahead and
-	 * garbage collect inactive wakelocks.
-	 */
-	expedite = idle_cpu(cpu);
-
-	put_cpu();
-
-	if (expedite)
-		goto do_gc;
-
-	/*
-	 * If our CPU is busy, allow wakelocks to
-	 * accumulate before attempting to garbage collect.
-	 * If by the time we register WL_GC_COUNT_MAX
-	 * wakelocks and the current CPU is still busy,
-	 * run the garbage collecton anyway.
-	 */
 	if (++wakelocks_gc_count <= WL_GC_COUNT_MAX)
 		return;
 
-do_gc:
 	schedule_work(&wakelock_work);
 }
 #else /* !CONFIG_PM_WAKELOCKS_GC */

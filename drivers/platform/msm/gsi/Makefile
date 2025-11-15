@@ -1,7 +1,6 @@
-obj-$(CONFIG_GSI) += gsi.o
+# SPDX-License-Identifier: GPL-2.0-only
 
-ifeq ($(CONFIG_DEBUG_FS), y)
-	obj-$(CONFIG_GSI) += gsi_dbg.o
-endif
+gsidbg-$(CONFIG_GSI) += gsi_dbg.o
+obj-$(CONFIG_GSI) += gsi.o gsidbg.o
 
 obj-$(CONFIG_IPA_EMULATION) += gsi_emulation.o

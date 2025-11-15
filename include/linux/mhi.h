@@ -1,14 +1,6 @@
-/* Copyright (c) 2018-2020, The Linux Foundation. All rights reserved.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 and
- * only version 2 as published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU General Public License for more details.
- */
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* Copyright (c) 2018-2020, The Linux Foundation. All rights reserved. */
+
 #ifndef _MHI_H_
 #define _MHI_H_
 
@@ -35,6 +27,7 @@ struct mhi_sfr_info;
  * @MHI_CB_EE_MISSION_MODE: MHI device entered Mission Mode ee
  * @MHI_CB_SYS_ERROR: MHI device enter error state (may recover)
  * @MHI_CB_FATAL_ERROR: MHI device entered fatal error
+ * @MHI_CB_BOOTUP_TIMEOUT: MHI device did not get to a bootup state in time
  */
 enum MHI_CB {
 	MHI_CB_IDLE,
@@ -47,6 +40,7 @@ enum MHI_CB {
 	MHI_CB_SYS_ERROR,
 	MHI_CB_FATAL_ERROR,
 	MHI_CB_FW_FALLBACK_IMG,
+	MHI_CB_BOOTUP_TIMEOUT,
 };
 
 /**
@@ -125,6 +119,9 @@ enum mhi_dev_state {
 	MHI_STATE_MAX,
 };
 
+#define MHI_VOTE_BUS BIT(0) /* do not disable the bus */
+#define MHI_VOTE_DEVICE BIT(1) /* prevent mhi device from entering lpm */
+
 /**
  * struct mhi_link_info - bw requirement
  * target_link_speed - as defined by TLS bits in LinkControl reg
@@ -136,9 +133,6 @@ struct mhi_link_info {
 	unsigned int target_link_width;
 	int sequence_num;
 };
-
-#define MHI_VOTE_BUS BIT(0) /* do not disable the bus */
-#define MHI_VOTE_DEVICE BIT(1) /* prevent mhi device from entering lpm */
 
 /**
  * struct image_info - firmware and rddm table table
@@ -230,6 +224,7 @@ struct reg_write_info {
  * @rddm_size: RAM dump size that host should allocate for debugging purpose
  * @sbl_size: SBL image size
  * @seg_len: BHIe vector size
+ * @img_pre_alloc: allocate rddm and fbc image buffers one time
  * @fbc_image: Points to firmware image buffer
  * @rddm_image: Points to RAM dump buffer
  * @max_chan: Maximum number of channels controller support
@@ -268,6 +263,7 @@ struct mhi_controller {
 
 	/* mmio base */
 	phys_addr_t base_addr;
+	unsigned int len;
 	void __iomem *regs;
 	void __iomem *bhi;
 	void __iomem *bhie;
@@ -296,11 +292,14 @@ struct mhi_controller {
 
 	/* mhi host manages downloading entire fbc images */
 	bool fbc_download;
+	bool rddm_supported;
 	size_t rddm_size;
 	size_t sbl_size;
 	size_t seg_len;
 	u32 session_id;
 	u32 sequence_id;
+
+	bool img_pre_alloc;
 	struct image_info *fbc_image;
 	struct image_info *rddm_image;
 
@@ -341,6 +340,7 @@ struct mhi_controller {
 	enum mhi_dev_state dev_state;
 	enum mhi_dev_state saved_dev_state;
 	bool wake_set;
+	bool ignore_override;
 	atomic_t dev_wake;
 	atomic_t alloc_size;
 	atomic_t pending_pkts;
@@ -362,13 +362,14 @@ struct mhi_controller {
 	wait_queue_head_t state_event;
 
 	/* shadow functions */
-	void (*status_cb)(struct mhi_controller *, void *, enum MHI_CB);
-	int (*link_status)(struct mhi_controller *, void *);
-	void (*wake_get)(struct mhi_controller *, bool);
-	void (*wake_put)(struct mhi_controller *, bool);
+	void (*status_cb)(struct mhi_controller *mhi_cntrl, void *priv,
+			  enum MHI_CB reason);
+	int (*link_status)(struct mhi_controller *mhi_cntrl, void *priv);
+	void (*wake_get)(struct mhi_controller *mhi_cntrl, bool override);
+	void (*wake_put)(struct mhi_controller *mhi_cntrl, bool override);
 	void (*wake_toggle)(struct mhi_controller *mhi_cntrl);
-	int (*runtime_get)(struct mhi_controller *, void *);
-	void (*runtime_put)(struct mhi_controller *, void *);
+	int (*runtime_get)(struct mhi_controller *mhi_cntrl, void *priv);
+	void (*runtime_put)(struct mhi_controller *mhi_cntrl, void *priv);
 	u64 (*time_get)(struct mhi_controller *mhi_cntrl, void *priv);
 	int (*lpm_disable)(struct mhi_controller *mhi_cntrl, void *priv);
 	int (*lpm_enable)(struct mhi_controller *mhi_cntrl, void *priv);
@@ -407,6 +408,8 @@ struct mhi_controller {
 	/* controller specific data */
 	const char *name;
 	bool power_down;
+	bool need_force_m3;
+	bool force_m3_done;
 	bool initiate_mhi_reset;
 	void *priv_data;
 	void *log_buf;
@@ -457,11 +460,11 @@ struct mhi_device {
 	atomic_t bus_vote;
 	enum mhi_device_type dev_type;
 	void *priv_data;
-	int (*ul_xfer)(struct mhi_device *, struct mhi_chan *, void *,
-		       size_t, enum MHI_FLAGS);
-	int (*dl_xfer)(struct mhi_device *, struct mhi_chan *, void *,
-		       size_t, enum MHI_FLAGS);
-	void (*status_cb)(struct mhi_device *, enum MHI_CB);
+	int (*ul_xfer)(struct mhi_device *mhi_dev, struct mhi_chan *mhi_chan,
+		       void *buf, size_t len, enum MHI_FLAGS flags);
+	int (*dl_xfer)(struct mhi_device *mhi_dev, struct mhi_chan *mhi_chan,
+		       void *buf, size_t size, enum MHI_FLAGS flags);
+	void (*status_cb)(struct mhi_device *mhi_dev, enum MHI_CB reason);
 };
 
 /**
@@ -510,11 +513,12 @@ struct mhi_buf {
  */
 struct mhi_driver {
 	const struct mhi_device_id *id_table;
-	int (*probe)(struct mhi_device *, const struct mhi_device_id *id);
-	void (*remove)(struct mhi_device *);
-	void (*ul_xfer_cb)(struct mhi_device *, struct mhi_result *);
-	void (*dl_xfer_cb)(struct mhi_device *, struct mhi_result *);
-	void (*status_cb)(struct mhi_device *, enum MHI_CB mhi_cb);
+	int (*probe)(struct mhi_device *mhi_dev,
+		     const struct mhi_device_id *id);
+	void (*remove)(struct mhi_device *mhi_dev);
+	void (*ul_xfer_cb)(struct mhi_device *mhi_dev, struct mhi_result *res);
+	void (*dl_xfer_cb)(struct mhi_device *mhi_dev, struct mhi_result *res);
+	void (*status_cb)(struct mhi_device *mhi_dev, enum MHI_CB mhi_cb);
 	struct device_driver driver;
 };
 
@@ -834,6 +838,12 @@ int mhi_get_remote_time(struct mhi_device *mhi_dev,
 int mhi_get_remote_time_sync(struct mhi_device *mhi_dev,
 			     u64 *t_host,
 			     u64 *t_dev);
+
+/**
+ * mhi_get_exec_env - Return execution environment of the device
+ * @mhi_cntrl: MHI controller
+ */
+enum mhi_ee mhi_get_exec_env(struct mhi_controller *mhi_cntrl);
 
 /**
  * mhi_get_mhi_state - Return MHI state of device

@@ -1,13 +1,6 @@
-/* Copyright (c) 2019-2020 The Linux Foundation. All rights reserved.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 and
- * only version 2 as published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Copyright (c) 2020 The Linux Foundation. All rights reserved.
  */
 
 #define pr_fmt(fmt) "SMB1398: %s: " fmt, __func__
@@ -133,6 +126,9 @@
 #define SMB_EN_TRIGGER_CFG_REG		0x2639
 #define SMB_EN_NEG_TRIGGER		BIT(1)
 #define SMB_EN_POS_TRIGGER		BIT(0)
+
+#define PERPH0_DIV2_SLAVE		0x2652
+#define CFG_DIV2_SYNC_CLK_PHASE_90		BIT(0)
 
 #define DIV2_LCM_CFG_REG		0x2653
 #define DIV2_LCM_REFRESH_TIMER_SEL_MASK	GENMASK(5, 4)
@@ -707,7 +703,9 @@ static int smb1398_div2_cp_get_master_isns(
 	 * Follow this procedure to read master CP ISNS:
 	 *   set slave CP TEMP_MUX to HighZ;
 	 *   set master CP TEMP_MUX to IIN_FB;
+	 *   set DIV2_CP switch phase-shift to 0 deg;
 	 *   read corresponding ADC channel in Kekaha;
+	 *   set DIV2_CP switch phase-shif back to 90 deg;
 	 *   set master CP TEMP_MUX to VTEMP;
 	 */
 	mutex_lock(&chip->die_chan_lock);
@@ -729,9 +727,28 @@ static int smb1398_div2_cp_get_master_isns(
 		goto unlock;
 	}
 
+	rc = smb1398_masked_write(chip, PERPH0_DIV2_SLAVE,
+					CFG_DIV2_SYNC_CLK_PHASE_90, 0);
+	if (rc < 0) {
+		dev_err(chip->dev, "Couldn't set PERPH0_DIV2_SLAVE, rc=%d\n",
+				rc);
+		goto unlock;
+	}
+
+	/* Delay for the phase switch to take effect */
+	msleep(20);
+
 	rc = iio_read_channel_processed(chip->die_temp_chan, &temp);
 	if (rc < 0) {
 		dev_err(chip->dev, "Couldn't read die_temp_chan, rc=%d\n", rc);
+		goto unlock;
+	}
+
+	rc = smb1398_masked_write(chip, PERPH0_DIV2_SLAVE,
+			CFG_DIV2_SYNC_CLK_PHASE_90, CFG_DIV2_SYNC_CLK_PHASE_90);
+	if (rc < 0) {
+		dev_err(chip->dev, "Couldn't set PERPH0_DIV2_SLAVE, rc=%d\n",
+				rc);
 		goto unlock;
 	}
 
@@ -774,7 +791,9 @@ static int smb1398_div2_cp_get_slave_isns(
 	 * Follow this procedure to read slave CP ISNS:
 	 *   set master CP TEMP_MUX to HighZ;
 	 *   set slave CP TEMP_MUX to IIN_FB;
+	 *   set DIV2_CP switch phase-shift to 0 deg;
 	 *   read corresponding ADC channel in Kekaha;
+	 *   set DIV2_CP switch phase-shif back to 90 deg;
 	 *   set master CP TEMP_MUX to VTEMP;
 	 */
 	mutex_lock(&chip->die_chan_lock);
@@ -794,9 +813,28 @@ static int smb1398_div2_cp_get_slave_isns(
 		goto unlock;
 	}
 
+	rc = smb1398_masked_write(chip, PERPH0_DIV2_SLAVE,
+					CFG_DIV2_SYNC_CLK_PHASE_90, 0);
+	if (rc < 0) {
+		dev_err(chip->dev, "Couldn't set PERPH0_DIV2_SLAVE, rc=%d\n",
+				rc);
+		goto unlock;
+	}
+
+	/* Delay for the phase switch to take effect */
+	msleep(20);
+
 	rc = iio_read_channel_processed(chip->die_temp_chan, &temp);
 	if (rc < 0) {
 		dev_err(chip->dev, "Couldn't get die_temp_chan, rc=%d\n", rc);
+		goto unlock;
+	}
+
+	rc = smb1398_masked_write(chip, PERPH0_DIV2_SLAVE,
+			CFG_DIV2_SYNC_CLK_PHASE_90, CFG_DIV2_SYNC_CLK_PHASE_90);
+	if (rc < 0) {
+		dev_err(chip->dev, "Couldn't set PERPH0_DIV2_SLAVE, rc=%d\n",
+				rc);
 		goto unlock;
 	}
 
@@ -1976,6 +2014,7 @@ static int smb1398_div2_cp_hw_init(struct smb1398_chip *chip)
 	return rc;
 }
 
+#define DIV2_CP_MIN_ILIM_UA 1000000
 static int smb1398_div2_cp_parse_dt(struct smb1398_chip *chip)
 {
 	int rc = 0;
@@ -1998,9 +2037,14 @@ static int smb1398_div2_cp_parse_dt(struct smb1398_chip *chip)
 		return rc;
 	}
 
-	chip->div2_cp_min_ilim_ua = 750000;
 	of_property_read_u32(chip->dev->of_node, "qcom,div2-cp-min-ilim-ua",
 			&chip->div2_cp_min_ilim_ua);
+	/*
+	 * Set minimum allowed ilim configuration to 1A for DIV2_CP
+	 * operation.
+	 */
+	if (chip->div2_cp_min_ilim_ua < DIV2_CP_MIN_ILIM_UA)
+		chip->div2_cp_min_ilim_ua = DIV2_CP_MIN_ILIM_UA;
 
 	chip->max_cutoff_soc = 85;
 	of_property_read_u32(chip->dev->of_node, "qcom,max-cutoff-soc",

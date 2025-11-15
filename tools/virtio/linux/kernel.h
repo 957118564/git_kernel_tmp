@@ -10,7 +10,6 @@
 #include <stdarg.h>
 
 #include <linux/compiler.h>
-#include <linux/log2.h>
 #include <linux/types.h>
 #include <linux/printk.h>
 #include <linux/bug.h>
@@ -57,6 +56,11 @@ static inline void *kmalloc(size_t s, gfp_t gfp)
 		return __kmalloc_fake;
 	return malloc(s);
 }
+static inline void *kmalloc_array(unsigned n, size_t s, gfp_t gfp)
+{
+	return kmalloc(n * s, gfp);
+}
+
 static inline void *kzalloc(size_t s, gfp_t gfp)
 {
 	void *p = kmalloc(s, gfp);
@@ -118,12 +122,12 @@ static inline void free_page(unsigned long addr)
 #ifdef DEBUG
 #define pr_debug(format, ...) fprintf (stderr, format, ## __VA_ARGS__)
 #else
-#define pr_debug(format, ...) ((void)0)
+#define pr_debug(format, ...) do {} while (0)
 #endif
 #define dev_err(dev, format, ...) fprintf (stderr, format, ## __VA_ARGS__)
 #define dev_warn(dev, format, ...) fprintf (stderr, format, ## __VA_ARGS__)
 
-#define WARN_ON_ONCE(cond) ((cond) && fprintf (stderr, "WARNING\n"))
+#define WARN_ON_ONCE(cond) ((cond) ? fprintf (stderr, "WARNING\n") : 0)
 
 #define min(x, y) ({				\
 	typeof(x) _min1 = (x);			\
@@ -132,8 +136,8 @@ static inline void free_page(unsigned long addr)
 	_min1 < _min2 ? _min1 : _min2; })
 
 /* TODO: empty stubs for now. Broken but enough for virtio_ring.c */
-#define list_add_tail(a, b) ((void)0)
-#define list_del(a) ((void)0)
+#define list_add_tail(a, b) do {} while (0)
+#define list_del(a) do {} while (0)
 #define list_for_each_entry(a, b, c) while (0)
 /* end of stubs */
 

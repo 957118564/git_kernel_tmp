@@ -1,13 +1,7 @@
-/* Copyright (c) 2017-2019, The Linux Foundation. All rights reserved.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 and
- * only version 2 as published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Copyright (c) 2017-2020, The Linux Foundation. All rights reserved.
+ * Copyright (C) 2021 XiaoMi, Inc.
  */
 
 #define KMSG_COMPONENT "QDSS diag bridge"
@@ -20,7 +14,6 @@
 #include <linux/ratelimit.h>
 #include <linux/workqueue.h>
 #include <linux/platform_device.h>
-#include <linux/moduleparam.h>
 #include <linux/dma-mapping.h>
 #include <linux/dma-direction.h>
 #include <linux/mhi.h>
@@ -30,8 +23,17 @@
 #include "qdss_bridge.h"
 
 #define MODULE_NAME "qdss_bridge"
+#define INIT_STATUS -1
 
 static struct class *mhi_class;
+static enum mhi_dev_state dev_state = INIT_STATUS;
+static enum mhi_ch curr_chan;
+
+static const char * const str_mhi_curr_chan[] = {
+		[QDSS]			= "QDSS",
+		[QDSS_HW]		= "IP_HW_QDSS",
+		[EMPTY]			= "EMPTY",
+};
 
 static const char * const str_mhi_transfer_mode[] = {
 		[MHI_TRANSFER_TYPE_USB]			= "usb",
@@ -173,7 +175,6 @@ static void qdss_del_buf_tbl_entry(struct qdss_bridge_drvdata *drvdata,
 			return;
 		}
 	}
-
 	spin_unlock_bh(&drvdata->lock);
 }
 
@@ -208,7 +209,6 @@ static void qdss_buf_tbl_remove(struct qdss_bridge_drvdata *drvdata,
 static void mhi_ch_close(struct qdss_bridge_drvdata *drvdata)
 {
 	if (drvdata->mode == MHI_TRANSFER_TYPE_USB) {
-		flush_workqueue(drvdata->mhi_wq);
 		qdss_destroy_buf_tbl(drvdata);
 		qdss_destroy_read_done_list(drvdata);
 	} else if (drvdata->mode == MHI_TRANSFER_TYPE_UCI) {
@@ -218,7 +218,7 @@ static void mhi_ch_close(struct qdss_bridge_drvdata *drvdata)
 	}
 }
 
-static ssize_t mhi_show_transfer_mode(struct device *dev,
+static ssize_t mode_show(struct device *dev,
 				struct device_attribute *attr, char *buf)
 {
 	struct qdss_bridge_drvdata *drvdata = dev_get_drvdata(dev);
@@ -227,7 +227,15 @@ static ssize_t mhi_show_transfer_mode(struct device *dev,
 			str_mhi_transfer_mode[drvdata->mode]);
 }
 
-static ssize_t mhi_store_transfer_mode(struct device *dev,
+static ssize_t curr_chan_show(struct device *dev,
+				struct device_attribute *attr, char *buf)
+{
+	if (curr_chan < QDSS || curr_chan > EMPTY)
+		return -EINVAL;
+	return scnprintf(buf, PAGE_SIZE, "%s\n", str_mhi_curr_chan[curr_chan]);
+}
+
+static ssize_t mode_store(struct device *dev,
 					struct device_attribute *attr,
 					const char *buf, size_t size)
 {
@@ -248,6 +256,7 @@ static ssize_t mhi_store_transfer_mode(struct device *dev,
 				spin_unlock_bh(&drvdata->lock);
 				usb_qdss_close(drvdata->usb_ch);
 				mhi_unprepare_from_transfer(drvdata->mhi_dev);
+				flush_workqueue(drvdata->mhi_wq);
 				mhi_ch_close(drvdata);
 				drvdata->mode = MHI_TRANSFER_TYPE_UCI;
 			} else if (drvdata->opened == DISABLE) {
@@ -267,6 +276,7 @@ static ssize_t mhi_store_transfer_mode(struct device *dev,
 				spin_unlock_bh(&drvdata->lock);
 				wake_up(&drvdata->uci_wq);
 				mhi_unprepare_from_transfer(drvdata->mhi_dev);
+				flush_workqueue(drvdata->mhi_wq);
 				mhi_ch_close(drvdata);
 				drvdata->mode = MHI_TRANSFER_TYPE_USB;
 				queue_work(drvdata->mhi_wq,
@@ -295,9 +305,8 @@ out:
 	return ret;
 }
 
-static DEVICE_ATTR(mode, 0644,
-		mhi_show_transfer_mode, mhi_store_transfer_mode);
-
+static DEVICE_ATTR_RW(mode);
+static DEVICE_ATTR_RO(curr_chan);
 
 static void mhi_read_work_fn(struct work_struct *work)
 {
@@ -441,17 +450,22 @@ static void usb_notifier(void *priv, unsigned int event,
 {
 	struct qdss_bridge_drvdata *drvdata = priv;
 
-	if (!drvdata)
+	if (!drvdata || drvdata->mode != MHI_TRANSFER_TYPE_USB
+			|| drvdata->opened != ENABLE) {
+		pr_err_ratelimited("%s can't be called in invalid status.\n",
+				__func__);
 		return;
+	}
 
 	switch (event) {
 	case USB_QDSS_CONNECT:
-		usb_qdss_alloc_req(ch, drvdata->nr_trbs, 0);
+		usb_qdss_alloc_req(ch, drvdata->nr_trbs);
 		mhi_queue_read(drvdata);
 		break;
 
 	case USB_QDSS_DISCONNECT:
-		/* Leave MHI/USB open.Only close on MHI disconnect */
+		if (drvdata->opened == ENABLE)
+			usb_qdss_free_req(drvdata->usb_ch);
 		break;
 
 	case USB_QDSS_DATA_WRITE_DONE:
@@ -476,7 +490,6 @@ static int mhi_ch_open(struct qdss_bridge_drvdata *drvdata)
 		spin_unlock_bh(&drvdata->lock);
 		return -ERESTARTSYS;
 	}
-	drvdata->opened = ENABLE;
 	spin_unlock_bh(&drvdata->lock);
 
 	ret = mhi_prepare_for_transfer(drvdata->mhi_dev);
@@ -487,9 +500,6 @@ static int mhi_ch_open(struct qdss_bridge_drvdata *drvdata)
 
 	return 0;
 err:
-	spin_lock_bh(&drvdata->lock);
-	drvdata->opened = DISABLE;
-	spin_unlock_bh(&drvdata->lock);
 	return ret;
 }
 
@@ -515,6 +525,7 @@ static void qdss_bridge_open_work_fn(struct work_struct *work)
 		goto err;
 	}
 
+	drvdata->opened = ENABLE;
 	return;
 err:
 	mhi_unprepare_from_transfer(drvdata->mhi_dev);
@@ -579,6 +590,7 @@ static int mhi_uci_release(struct inode *inode, struct file *file)
 			spin_unlock_bh(&drvdata->lock);
 			wake_up(&drvdata->uci_wq);
 			mhi_unprepare_from_transfer(drvdata->mhi_dev);
+			flush_workqueue(drvdata->mhi_wq);
 			mhi_ch_close(drvdata);
 		} else if (drvdata->opened == SSR) {
 			spin_unlock_bh(&drvdata->lock);
@@ -796,6 +808,13 @@ static void qdss_mhi_remove(struct mhi_device *mhi_dev)
 	drvdata = mhi_dev->priv_data;
 	if (!drvdata)
 		return;
+
+	pr_debug("remove dev state: %d\n", mhi_dev->mhi_cntrl->dev_state);
+
+	dev_state = mhi_dev->mhi_cntrl->dev_state;
+	if (mhi_dev->mhi_cntrl->dev_state != MHI_STATE_RESET)
+		curr_chan = EMPTY;
+
 	spin_lock_bh(&drvdata->lock);
 	if (drvdata->opened == ENABLE) {
 		drvdata->opened = SSR;
@@ -811,6 +830,7 @@ static void qdss_mhi_remove(struct mhi_device *mhi_dev)
 				msleep(20);
 			} while (qdss_check_entry(drvdata));
 		}
+		flush_workqueue(drvdata->mhi_wq);
 		mhi_ch_close(drvdata);
 	} else
 		spin_unlock_bh(&drvdata->lock);
@@ -845,10 +865,39 @@ static int qdss_mhi_probe(struct mhi_device *mhi_dev,
 				const struct mhi_device_id *id)
 {
 	int ret;
+	bool def = false;
 	unsigned int baseminor = 0;
 	unsigned int count = 1;
 	struct qdss_bridge_drvdata *drvdata;
+	struct device_node *of_node = mhi_dev->dev.of_node;
 	dev_t dev;
+
+	pr_debug("probe dev state: %d chan: %s curr_chan: %d\n",
+		  mhi_dev->mhi_cntrl->dev_state,
+		  id->chan,
+		  curr_chan);
+
+	def = of_property_read_bool(of_node, "mhi,default-channel");
+	if (dev_state == INIT_STATUS) {
+		if (!def)
+			return -EINVAL;
+		if (!strcmp(id->chan, "QDSS"))
+			curr_chan = QDSS;
+		if (!strcmp(id->chan, "IP_HW_QDSS"))
+			curr_chan = QDSS_HW;
+	} else if (dev_state == MHI_STATE_RESET) {
+		if (strcmp(id->chan, str_mhi_curr_chan[curr_chan]))
+			return -EINVAL;
+	} else {
+		if (curr_chan != EMPTY) {
+			pr_err("Need unbind another channel before bind.\n");
+			return -EINVAL;
+		}
+		if (!strcmp(id->chan, "QDSS"))
+			curr_chan = QDSS;
+		if (!strcmp(id->chan, "IP_HW_QDSS"))
+			curr_chan = QDSS_HW;
+	}
 
 	drvdata = devm_kzalloc(&mhi_dev->dev, sizeof(*drvdata), GFP_KERNEL);
 	if (!drvdata) {
@@ -887,7 +936,12 @@ static int qdss_mhi_probe(struct mhi_device *mhi_dev,
 
 	ret = device_create_file(drvdata->dev, &dev_attr_mode);
 	if (ret) {
-		pr_err("sysfs node create failed error:%d\n", ret);
+		pr_err("mode sysfs node create failed error:%d\n", ret);
+		goto exit_destroy_device;
+	}
+	ret = device_create_file(drvdata->dev, &dev_attr_curr_chan);
+	if (ret) {
+		pr_err("curr_chan sysfs node create failed error:%d\n", ret);
 		goto exit_destroy_device;
 	}
 
@@ -913,6 +967,7 @@ exit_unreg_chrdev_region:
 
 static const struct mhi_device_id qdss_mhi_match_table[] = {
 	{ .chan = "QDSS", .driver_data = 0x8000 },
+	{ .chan = "IP_HW_QDSS", .driver_data = 0x8000 },
 	{},
 };
 

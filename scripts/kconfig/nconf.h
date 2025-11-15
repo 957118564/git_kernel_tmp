@@ -14,8 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <locale.h>
-#include <curses.h>
+#include <ncurses.h>
 #include <menu.h>
 #include <panel.h>
 #include <form.h>
@@ -23,8 +22,6 @@
 #include <stdio.h>
 #include <time.h>
 #include <sys/time.h>
-
-#include "ncurses.h"
 
 #define max(a, b) ({\
 		typeof(a) _a = a;\
@@ -75,8 +72,6 @@ typedef enum {
 
 void set_colors(void);
 
-typedef int (*extra_key_cb_fn)(int, size_t, size_t, void *);
-
 /* this changes the windows attributes !!! */
 void print_in_middle(WINDOW *win,
 		int starty,
@@ -93,9 +88,6 @@ int dialog_inputbox(WINDOW *main_window,
 		const char *title, const char *prompt,
 		const char *init, char **resultp, int *result_len);
 void refresh_all_windows(WINDOW *main_window);
-int show_scroll_win_ext(WINDOW *main_window, const char *title, char *text,
-			int *vscroll, int *hscroll,
-			extra_key_cb_fn extra_key_cb, void *data);
 void show_scroll_win(WINDOW *main_window,
 		const char *title,
 		const char *text);

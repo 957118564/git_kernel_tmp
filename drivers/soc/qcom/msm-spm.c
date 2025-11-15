@@ -1,4 +1,5 @@
-/* Copyright (c) 2011-2018, The Linux Foundation. All rights reserved.
+// SPDX-License-Identifier: GPL-2.0-only
+/* Copyright (c) 2011-2017, 2020, The Linux Foundation. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -367,9 +368,7 @@ void msm_spm_drv_flush_seq_entry(struct msm_spm_driver_data *dev)
 	int num_spm_entry = msm_spm_drv_get_num_spm_entry(dev);
 
 	if (!dev) {
-#ifdef CONFIG_BUG
 		__WARN();
-#endif
 		return;
 	}
 

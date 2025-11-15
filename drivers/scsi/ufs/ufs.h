@@ -76,16 +76,6 @@ enum {
 	UFS_UPIU_RPMB_WLUN		= 0xC4,
 };
 
-/**
- * ufs_is_valid_unit_desc_lun - checks if the given LUN has a unit descriptor
- * @lun: LU number to check
- * @return: true if the lun has a matching unit descriptor, false otherwise
- */
-static inline bool ufs_is_valid_unit_desc_lun(u8 lun)
-{
-	return (lun == UFS_UPIU_RPMB_WLUN || (lun < UFS_UPIU_MAX_GENERAL_LUN));
-}
-
 /*
  * UFS Protocol Information Unit related definitions
  */
@@ -176,18 +166,6 @@ enum unit_desc_param {
 	UNIT_DESC_PARAM_CTX_CAPABILITIES	= 0x20,
 	UNIT_DESC_PARAM_LARGE_UNIT_SIZE_M1	= 0x22,
 	UNIT_DESC_PARAM_WB_BUF_ALLOC_UNITS	= 0x29,
-#if defined(CONFIG_UFSHPB)
-	UNIT_DESC_HPB_LU_MAX_ACTIVE_REGIONS		= 0x23,
-	UNIT_DESC_HPB_LU_PIN_REGION_START_OFFSET	= 0x25,
-	UNIT_DESC_HPB_LU_NUM_PIN_REGIONS		= 0x27,
-#endif
-#if defined(CONFIG_UFSTW)
-#if defined(CONFIG_UFSFEATURE31)
-	UNIT_DESC_TW_LU_WRITE_BUFFER_ALLOC_UNIT		= 0x29,
-#elif defined(CONFIG_UFSFEATURE30)
-	UNIT_DESC_TW_LU_MAX_BUF_SIZE			= 0x29,
-#endif
-#endif
 };
 
 /* Device descriptor parameters offsets in bytes*/
@@ -231,29 +209,14 @@ enum device_desc_param {
 	DEVICE_DESC_PARAM_WB_US_RED_EN		= 0x53,
 	DEVICE_DESC_PARAM_WB_TYPE		= 0x54,
 	DEVICE_DESC_PARAM_WB_SHARED_ALLOC_UNITS = 0x55,
-	DEVICE_DESC_PARAM_FEAT_SUP		= 0x1F,
-#if defined(CONFIG_UFSHPB)
-	DEVICE_DESC_PARAM_HPB_VER		= 0x40,
-#if defined(CONFIG_UFSFEATURE31)
-	DEVICE_DESC_PARAM_HPB_CONTROL		= 0x42,
-#endif
-#endif
-#if defined(CONFIG_UFSFEATURE)
-	DEVICE_DESC_PARAM_EX_FEAT_SUP		= 0x4F,
-#endif
-#if defined(CONFIG_UFSTW)
-#if defined(CONFIG_UFSFEATURE31)
-	DEVICE_DESC_PARAM_TW_VER		= 0x4D,
-#endif
-	DEVICE_DESC_PARAM_TW_RETURN_TO_USER	= 0x53,
-	DEVICE_DESC_PARAM_TW_BUF_TYPE		= 0x54,
-#if defined(CONFIG_UFSFEATURE31)
-	DEVICE_DESC_PARAM_TW_SHARED_BUF_ALLOC_UNITS	= 0x55,
-#endif
-#if defined(CONFIG_UFSFEATURE30)
-	DEVICE_DESC_PARAM_TW_VER		= 0x55,
-#endif
-#endif
+};
+
+/* Interconnect descriptor parameters offsets in bytes*/
+enum interconnect_desc_param {
+	INTERCONNECT_DESC_PARAM_LEN		= 0x0,
+	INTERCONNECT_DESC_PARAM_TYPE		= 0x1,
+	INTERCONNECT_DESC_PARAM_UNIPRO_VER	= 0x2,
+	INTERCONNECT_DESC_PARAM_MPHY_VER	= 0x4,
 };
 
 /* Geometry descriptor parameters offsets in bytes*/
@@ -295,25 +258,6 @@ enum geometry_desc_param {
 	GEOMETRY_DESC_PARAM_WB_BUFF_CAP_ADJ	= 0x54,
 	GEOMETRY_DESC_PARAM_WB_SUP_RED_TYPE	= 0x55,
 	GEOMETRY_DESC_PARAM_WB_SUP_WB_TYPE	= 0x56,
-#if defined(CONFIG_UFSHPB)
-	GEOMETRY_DESC_HPB_REGION_SIZE			= 0x48,
-	GEOMETRY_DESC_HPB_NUMBER_LU			= 0x49,
-	GEOMETRY_DESC_HPB_SUBREGION_SIZE		= 0x4A,
-	GEOMETRY_DESC_HPB_DEVICE_MAX_ACTIVE_REGIONS	= 0x4B,
-#endif
-#if defined(CONFIG_UFSTW)
-#if defined(CONFIG_UFSFEATURE31)
-	GEOMETRY_DESC_TW_GROUP_NUM_CAP			= 0x4E,
-#endif
-	GEOMETRY_DESC_TW_MAX_SIZE			= 0x4F,
-	GEOMETRY_DESC_TW_NUMBER_LU			= 0x53,
-	GEOMETRY_DESC_TW_CAP_ADJ_FAC			= 0x54,
-	GEOMETRY_DESC_TW_SUPPORT_USER_REDUCTION_TYPES	= 0x55,
-	GEOMETRY_DESC_TW_SUPPORT_BUF_TYPE		= 0x56,
-#if defined(CONFIG_UFSFEATURE30)
-	GEOMETRY_DESC_TW_GROUP_NUM_CAP			= 0x57,
-#endif
-#endif
 };
 
 /* Health descriptor parameters offsets in bytes*/
@@ -323,14 +267,6 @@ enum health_desc_param {
 	HEALTH_DESC_PARAM_EOL_INFO		= 0x2,
 	HEALTH_DESC_PARAM_LIFE_TIME_EST_A	= 0x3,
 	HEALTH_DESC_PARAM_LIFE_TIME_EST_B	= 0x4,
-};
-
-/* Interconnect descriptor parameters offsets in bytes*/
-enum interconnect_desc_param {
-	INTERCONNECT_DESC_PARAM_LEN		= 0x0,
-	INTERCONNECT_DESC_PARAM_TYPE		= 0x1,
-	INTERCONNECT_DESC_PARAM_UNIPRO_VER	= 0x2,
-	INTERCONNECT_DESC_PARAM_MPHY_VER	= 0x4,
 };
 
 /*
@@ -374,9 +310,6 @@ enum power_desc_param_offset {
 enum {
 	MASK_EE_STATUS		= 0xFFFF,
 	MASK_EE_URGENT_BKOPS	= (1 << 2),
-#if defined(CONFIG_UFSTW)
-	MASK_EE_TW		= (1 << 5),
-#endif
 };
 
 /* Background operation status */
@@ -483,7 +416,6 @@ enum ufs_dev_wb_buf_user_cap_config {
 	UFS_WB_BUFF_PRESERVE_USER_SPACE = 1,
 	UFS_WB_BUFF_USER_SPACE_RED_EN = 2,
 };
-
 /**
  * struct utp_upiu_header - UPIU header structure
  * @dword_0: UPIU header DW-0
@@ -625,9 +557,9 @@ struct ufs_query_res {
 #define UFS_VREG_VCC_MAX_UV	   3600000 /* uV */
 #define UFS_VREG_VCC_1P8_MIN_UV    1700000 /* uV */
 #define UFS_VREG_VCC_1P8_MAX_UV    1950000 /* uV */
-#define UFS_VREG_VCCQ_MIN_UV	   1100000 /* uV */
+#define UFS_VREG_VCCQ_MIN_UV	   1140000 /* uV */
 #define UFS_VREG_VCCQ_MAX_UV	   1300000 /* uV */
-#define UFS_VREG_VCCQ2_MIN_UV	   1650000 /* uV */
+#define UFS_VREG_VCCQ2_MIN_UV	   1700000 /* uV */
 #define UFS_VREG_VCCQ2_MAX_UV	   1950000 /* uV */
 
 /*
@@ -645,6 +577,7 @@ struct ufs_vreg {
 	int max_uV;
 	bool low_voltage_sup;
 	bool low_voltage_active;
+	bool sys_suspend_pwr_off;
 	int min_uA;
 	int max_uA;
 };
@@ -690,6 +623,7 @@ struct ufs_dev_info {
 	unsigned int quirks;
 
 	bool keep_vcc_on;
+
 	bool wb_config_lun;
 };
 
@@ -705,5 +639,15 @@ struct ufs_dev_desc {
 	char model[MAX_MODEL_LEN + 1];
 	u16 wspecversion;
 };
+
+/**
+ * ufs_is_valid_unit_desc_lun - checks if the given LUN has a unit descriptor
+ * @lun: LU number to check
+ * @return: true if the lun has a matching unit descriptor, false otherwise
+ */
+static inline bool ufs_is_valid_unit_desc_lun(u8 lun)
+{
+	return lun == UFS_UPIU_RPMB_WLUN || (lun < UFS_UPIU_MAX_GENERAL_LUN);
+}
 
 #endif /* End of Header */

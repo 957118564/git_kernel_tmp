@@ -1,1 +1,0 @@
-cmd_firmware/built-in.o :=   rm -f firmware/built-in.o; llvm-ar rcSTPD firmware/built-in.o firmware/novatek/tianma_nt36672a_miui_f7b.bin.gen.o firmware/novatek/shenchao_nt36672a_miui_f7b.bin.gen.o firmware/novatek/shenchao_2nd_nt36672a_miui_f7b.bin.gen.o 

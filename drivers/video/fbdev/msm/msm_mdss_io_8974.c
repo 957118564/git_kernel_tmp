@@ -1,15 +1,5 @@
-/* Copyright (c) 2012-2018, 2020, The Linux Foundation. All rights reserved.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 and
- * only version 2 as published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- */
+// SPDX-License-Identifier: GPL-2.0-only
+/* Copyright (c) 2012-2018, 2020, The Linux Foundation. All rights reserved. */
 #include <linux/clk.h>
 #include <linux/interrupt.h>
 #include <linux/delay.h>
@@ -590,9 +580,6 @@ static void mdss_dsi_phy_regulator_disable(struct mdss_dsi_ctrl_pdata *ctrl)
 	if (ctrl->shared_data->phy_rev == DSI_PHY_REV_30)
 		return;
 
-	if (ctrl->shared_data->phy_rev == DSI_PHY_REV_12NM)
-		return;
-
 	MIPI_OUTP(ctrl->phy_regulator_io.base + 0x018, 0x000);
 }
 
@@ -609,8 +596,6 @@ static void mdss_dsi_phy_shutdown(struct mdss_dsi_ctrl_pdata *ctrl)
 		MIPI_OUTP(ctrl->phy_io.base + DSIPHY_CMN_CTRL_0, 0);
 	} else if (ctrl->shared_data->phy_rev == DSI_PHY_REV_30) {
 		mdss_dsi_phy_v3_shutdown(ctrl);
-	} else if (ctrl->shared_data->phy_rev == DSI_PHY_REV_12NM) {
-		mdss_dsi_12nm_phy_shutdown(ctrl);
 	} else {
 		MIPI_OUTP(ctrl->phy_io.base + MDSS_DSI_DSIPHY_CTRL_0, 0x000);
 	}
@@ -632,14 +617,12 @@ void mdss_dsi_lp_cd_rx(struct mdss_dsi_ctrl_pdata *ctrl)
 		return;
 	}
 
-	if ((ctrl->shared_data->phy_rev == DSI_PHY_REV_20) ||
-		(ctrl->shared_data->phy_rev == DSI_PHY_REV_12NM))
+	if (ctrl->shared_data->phy_rev == DSI_PHY_REV_20)
 		return;
 
 	pd = &(((ctrl->panel_data).panel_info.mipi).dsi_phy_db);
-
-	/* Strength ctrl 1, LP Rx + CD Rxcontention detection */
 	MIPI_OUTP((ctrl->phy_io.base) + 0x0188, pd->strength[1]);
+	/* Strength ctrl 1, LP Rx + CD Rxcontention detection */
 	wmb();
 }
 
@@ -647,6 +630,7 @@ static void mdss_dsi_28nm_phy_regulator_enable(
 		struct mdss_dsi_ctrl_pdata *ctrl_pdata)
 {
 	struct mdss_dsi_phy_ctrl *pd;
+
 	pd = &(((ctrl_pdata->panel_data).panel_info.mipi).dsi_phy_db);
 
 	if (pd->regulator_len == 0) {
@@ -738,6 +722,7 @@ static void mdss_dsi_28nm_phy_config(struct mdss_dsi_ctrl_pdata *ctrl_pdata)
 	off = 0x0140;	/* phy timing ctrl 0 - 11 */
 	for (i = 0; i < 12; i++) {
 		MIPI_OUTP((ctrl_pdata->phy_io.base) + off, pd->timing[i]);
+		/* make sure phy timing register is programed */
 		wmb();
 		off += 4;
 	}
@@ -750,13 +735,14 @@ static void mdss_dsi_28nm_phy_config(struct mdss_dsi_ctrl_pdata *ctrl_pdata)
 			offset = i + (ln * 9);
 			MIPI_OUTP((ctrl_pdata->phy_io.base) + off,
 							pd->lanecfg[offset]);
+			/* make sure lane config register is programed */
 			wmb();
 			off += 4;
 		}
 	}
 
-	/* MMSS_DSI_0_PHY_DSIPHY_CTRL_4 */
 	MIPI_OUTP((ctrl_pdata->phy_io.base) + 0x0180, 0x0a);
+	/* MMSS_DSI_0_PHY_DSIPHY_CTRL_4 */
 	wmb();
 
 	/* DSI_0_PHY_DSIPHY_GLBL_TEST_CTRL */
@@ -780,6 +766,7 @@ static void mdss_dsi_28nm_phy_config(struct mdss_dsi_ctrl_pdata *ctrl_pdata)
 	off = 0x01b4;	/* phy BIST ctrl 0 - 5 */
 	for (i = 0; i < 6; i++) {
 		MIPI_OUTP((ctrl_pdata->phy_io.base) + off, pd->bistctrl[i]);
+		/* make sure PHY bit control is configured */
 		wmb();
 		off += 4;
 	}
@@ -869,6 +856,7 @@ static void mdss_dsi_20nm_phy_config(struct mdss_dsi_ctrl_pdata *ctrl_pdata)
 			offset = i + (ln * 9);
 			MIPI_OUTP((ctrl_pdata->phy_io.base) + off,
 				pd->lanecfg[offset]);
+			/* make sure lane config register is programed */
 			wmb();
 			off += 4;
 		}
@@ -878,7 +866,7 @@ static void mdss_dsi_20nm_phy_config(struct mdss_dsi_ctrl_pdata *ctrl_pdata)
 	for (i = 0; i < 12; i++) {
 		MIPI_OUTP((ctrl_pdata->phy_io.base) +
 			MDSS_DSI_DSIPHY_TIMING_CTRL_0 + off, pd->timing[i]);
-		wmb();
+		wmb(); /* make sure phy timing register is programed */
 		off += 4;
 	}
 
@@ -1320,8 +1308,6 @@ static void mdss_dsi_phy_regulator_ctrl(struct mdss_dsi_ctrl_pdata *ctrl,
 			mdss_dsi_8996_phy_regulator_enable(ctrl);
 		} else if (ctrl->shared_data->phy_rev == DSI_PHY_REV_30) {
 			mdss_dsi_phy_v3_regulator_enable(ctrl);
-		} else if (ctrl->shared_data->phy_rev == DSI_PHY_REV_12NM) {
-			mdss_dsi_12nm_phy_regulator_enable(ctrl);
 		} else {
 			switch (ctrl->shared_data->hw_rev) {
 			case MDSS_DSI_HW_REV_103:
@@ -1335,12 +1321,12 @@ static void mdss_dsi_phy_regulator_ctrl(struct mdss_dsi_ctrl_pdata *ctrl,
 			 */
 			if (!mdss_dsi_is_hw_config_dual(sdata) ||
 				(other_ctrl && (!other_ctrl->is_phyreg_enabled
-						|| other_ctrl->mmss_clamp)))
+					|| other_ctrl->mmss_clamp)))
 				mdss_dsi_28nm_phy_regulator_enable(ctrl);
-				break;
+			break;
 			}
 		}
-		ctrl->is_phyreg_enabled = 1;
+		ctrl->is_phyreg_enabled = true;
 	} else {
 		/*
 		 * In split-dsi/dual-dsi configuration, the dsi phy regulator
@@ -1354,7 +1340,7 @@ static void mdss_dsi_phy_regulator_ctrl(struct mdss_dsi_ctrl_pdata *ctrl,
 		} else {
 			mdss_dsi_phy_regulator_disable(ctrl);
 		}
-		ctrl->is_phyreg_enabled = 0;
+		ctrl->is_phyreg_enabled = false;
 	}
 	mutex_unlock(&sdata->phy_reg_lock);
 }
@@ -1362,6 +1348,7 @@ static void mdss_dsi_phy_regulator_ctrl(struct mdss_dsi_ctrl_pdata *ctrl,
 static void mdss_dsi_phy_ctrl(struct mdss_dsi_ctrl_pdata *ctrl, bool enable)
 {
 	struct mdss_dsi_ctrl_pdata *other_ctrl;
+
 	if (!ctrl) {
 		pr_err("%s: Invalid input data\n", __func__);
 		return;
@@ -1373,8 +1360,6 @@ static void mdss_dsi_phy_ctrl(struct mdss_dsi_ctrl_pdata *ctrl, bool enable)
 			mdss_dsi_8996_phy_config(ctrl);
 		} else if (ctrl->shared_data->phy_rev == DSI_PHY_REV_30) {
 			mdss_dsi_phy_v3_init(ctrl, DSI_PHY_MODE_DPHY);
-		} else if (ctrl->shared_data->phy_rev == DSI_PHY_REV_12NM) {
-			mdss_dsi_12nm_phy_config(ctrl);
 		} else {
 			switch (ctrl->shared_data->hw_rev) {
 			case MDSS_DSI_HW_REV_103:
@@ -1450,33 +1435,8 @@ void mdss_dsi_phy_init(struct mdss_dsi_ctrl_pdata *ctrl)
 	}
 }
 
-static void mdss_dsi_phy_hstx_drv_ctrl(
-	struct mdss_dsi_ctrl_pdata *ctrl, bool enable)
-{
-	if (ctrl->shared_data->phy_rev == DSI_PHY_REV_12NM)
-		mdss_dsi_12nm_phy_hstx_drv_ctrl(ctrl, enable);
-}
-
 void mdss_dsi_core_clk_deinit(struct device *dev, struct dsi_shared_data *sdata)
 {
-	if (sdata->mmss_misc_ahb_clk)
-		devm_clk_put(dev, sdata->mmss_misc_ahb_clk);
-	if (sdata->ext_pixel1_clk)
-		devm_clk_put(dev, sdata->ext_pixel1_clk);
-	if (sdata->ext_byte1_clk)
-		devm_clk_put(dev, sdata->ext_byte1_clk);
-	if (sdata->ext_pixel0_clk)
-		devm_clk_put(dev, sdata->ext_pixel0_clk);
-	if (sdata->ext_byte0_clk)
-		devm_clk_put(dev, sdata->ext_byte0_clk);
-	if (sdata->axi_clk)
-		devm_clk_put(dev, sdata->axi_clk);
-	if (sdata->ahb_clk)
-		devm_clk_put(dev, sdata->ahb_clk);
-	if (sdata->mnoc_clk)
-		devm_clk_put(dev, sdata->mnoc_clk);
-	if (sdata->mdp_core_clk)
-		devm_clk_put(dev, sdata->mdp_core_clk);
 }
 
 int mdss_dsi_clk_refresh(struct mdss_panel_data *pdata, bool update_phy)
@@ -1646,20 +1606,6 @@ error:
 void mdss_dsi_link_clk_deinit(struct device *dev,
 	struct mdss_dsi_ctrl_pdata *ctrl)
 {
-	if (ctrl->byte_intf_clk)
-		devm_clk_put(dev, ctrl->byte_intf_clk);
-	if (ctrl->vco_dummy_clk)
-		devm_clk_put(dev, ctrl->vco_dummy_clk);
-	if (ctrl->pixel_clk_rcg)
-		devm_clk_put(dev, ctrl->pixel_clk_rcg);
-	if (ctrl->byte_clk_rcg)
-		devm_clk_put(dev, ctrl->byte_clk_rcg);
-	if (ctrl->byte_clk)
-		devm_clk_put(dev, ctrl->byte_clk);
-	if (ctrl->esc_clk)
-		devm_clk_put(dev, ctrl->esc_clk);
-	if (ctrl->pixel_clk)
-		devm_clk_put(dev, ctrl->pixel_clk);
 }
 
 int mdss_dsi_link_clk_init(struct platform_device *pdev,
@@ -1738,18 +1684,6 @@ error:
 void mdss_dsi_shadow_clk_deinit(struct device *dev,
 	struct mdss_dsi_ctrl_pdata *ctrl)
 {
-	if (ctrl->mux_byte_clk)
-		devm_clk_put(dev, ctrl->mux_byte_clk);
-	if (ctrl->mux_pixel_clk)
-		devm_clk_put(dev, ctrl->mux_pixel_clk);
-	if (ctrl->pll_byte_clk)
-		devm_clk_put(dev, ctrl->pll_byte_clk);
-	if (ctrl->pll_pixel_clk)
-		devm_clk_put(dev, ctrl->pll_pixel_clk);
-	if (ctrl->shadow_byte_clk)
-		devm_clk_put(dev, ctrl->shadow_byte_clk);
-	if (ctrl->shadow_pixel_clk)
-		devm_clk_put(dev, ctrl->shadow_pixel_clk);
 }
 
 int mdss_dsi_shadow_clk_init(struct platform_device *pdev,
@@ -1932,7 +1866,7 @@ u32 mdss_dsi_get_pclk_rate(struct mdss_panel_info *panel_info, u64 clk_rate)
 }
 
 static bool mdss_dsi_is_ulps_req_valid(struct mdss_dsi_ctrl_pdata *ctrl,
-		int enable, bool reconfig)
+		int enable)
 {
 	struct mdss_dsi_ctrl_pdata *octrl = NULL;
 	struct mdss_panel_data *pdata = &ctrl->panel_data;
@@ -1963,11 +1897,11 @@ static bool mdss_dsi_is_ulps_req_valid(struct mdss_dsi_ctrl_pdata *ctrl,
 	 * However, this should be allowed in following usecases:
 	 *   1. If ULPS during suspend feature is enabled, where we
 	 *      configure the lanes in ULPS after turning off the panel.
-	 *   2. When coming out of idle PC with ULPS enabled, where we need to
-	 *      reconfigure the controller HW state again to ULPS prior to
+	 *   2. When coming out of idle PC with clamps enabled, where we
+	 *      transition the controller HW state back to ULPS prior to
 	 *      disabling ULPS.
 	 */
-	if (enable && !reconfig &&
+	if (enable && !ctrl->mmss_clamp &&
 		!(ctrl->ctrl_state & CTRL_STATE_PANEL_INIT) &&
 		!pdata->panel_info.ulps_suspend_enabled) {
 		pr_debug("%s: panel not yet initialized\n", __func__);
@@ -2094,7 +2028,6 @@ error:
  * mdss_dsi_ulps_config() - Program DSI lanes to enter/exit ULPS mode
  * @ctrl: pointer to DSI controller structure
  * @enable: 1 to enter ULPS, 0 to exit ULPS
- * @reconfig: boolean to specify if DSI controller is reconfigured to enter ULPS
  *
  * Execute the necessary programming sequence to enter/exit DSI Ultra-Low Power
  * State (ULPS). This function the validity of the ULPS config request and
@@ -2102,7 +2035,7 @@ error:
  * This function assumes that the link and core clocks are already on.
  */
 static int mdss_dsi_ulps_config(struct mdss_dsi_ctrl_pdata *ctrl,
-	int enable, bool reconfig)
+	int enable)
 {
 	int ret = 0;
 
@@ -2111,15 +2044,15 @@ static int mdss_dsi_ulps_config(struct mdss_dsi_ctrl_pdata *ctrl,
 		return -EINVAL;
 	}
 
-	if (!mdss_dsi_is_ulps_req_valid(ctrl, enable, reconfig)) {
+	if (!mdss_dsi_is_ulps_req_valid(ctrl, enable)) {
 		pr_debug("%s: skiping ULPS config for ctrl%d, enable=%d\n",
 			__func__, ctrl->ndx, enable);
 		return 0;
 	}
 
-	pr_debug("%s: configuring ulps (%s) for ctrl%d, reconfig=%s\n",
+	pr_debug("%s: configuring ulps (%s) for ctrl%d, clamps=%s\n",
 		__func__, (enable ? "on" : "off"), ctrl->ndx,
-		reconfig ? "true" : "false");
+		ctrl->mmss_clamp ? "enabled" : "disabled");
 
 	if (enable && !ctrl->ulps) {
 		/*
@@ -2132,7 +2065,7 @@ static int mdss_dsi_ulps_config(struct mdss_dsi_ctrl_pdata *ctrl,
 		 * power collapse and just restoring the controller state to
 		 * ULPS with the clamps still in place.
 		 */
-		if (!reconfig) {
+		if (!ctrl->mmss_clamp) {
 			ret = mdss_dsi_wait_for_lane_idle(ctrl);
 			if (ret) {
 				pr_warn_ratelimited("%s: lanes not idle, skip ulps\n",
@@ -2492,7 +2425,6 @@ error:
 
 int mdss_dsi_pre_clkoff_cb(void *priv,
 			   enum mdss_dsi_clk_type clk,
-			   enum mdss_dsi_lclk_type l_type,
 			   enum mdss_dsi_clk_state new_state)
 {
 	int rc = 0;
@@ -2501,14 +2433,7 @@ int mdss_dsi_pre_clkoff_cb(void *priv,
 
 	pdata = &ctrl->panel_data;
 
-	if ((clk & MDSS_DSI_LINK_CLK) && (l_type == MDSS_DSI_LINK_HS_CLK) &&
-		(new_state == MDSS_DSI_CLK_OFF)) {
-		/* Disable HS TX driver in DSI PHY if applicable */
-		mdss_dsi_phy_hstx_drv_ctrl(ctrl, false);
-	}
-
-	if ((clk & MDSS_DSI_LINK_CLK) && (l_type == MDSS_DSI_LINK_LP_CLK) &&
-		(new_state == MDSS_DSI_CLK_OFF)) {
+	if ((clk & MDSS_DSI_LINK_CLK) && (new_state == MDSS_DSI_CLK_OFF)) {
 		if (pdata->panel_info.mipi.force_clk_lane_hs)
 			mdss_dsi_cfg_lane_ctrl(ctrl, BIT(28), 0);
 		/*
@@ -2518,9 +2443,9 @@ int mdss_dsi_pre_clkoff_cb(void *priv,
 		 */
 		if (!(ctrl->ctrl_state & CTRL_STATE_PANEL_INIT)) {
 			if (pdata->panel_info.ulps_suspend_enabled)
-				mdss_dsi_ulps_config(ctrl, 1, false);
+				mdss_dsi_ulps_config(ctrl, 1);
 		} else if (mdss_dsi_ulps_feature_enabled(pdata)) {
-			rc = mdss_dsi_ulps_config(ctrl, 1, false);
+			rc = mdss_dsi_ulps_config(ctrl, 1);
 		}
 		if (rc) {
 			pr_err("%s: failed enable ulps, rc = %d\n",
@@ -2545,7 +2470,7 @@ int mdss_dsi_pre_clkoff_cb(void *priv,
 			 * Make sure that controller is not in ULPS state when
 			 * the DSI link is not active.
 			 */
-			rc = mdss_dsi_ulps_config(ctrl, 0, false);
+			rc = mdss_dsi_ulps_config(ctrl, 0);
 			if (rc)
 				pr_err("%s: failed to disable ulps. rc=%d\n",
 					__func__, rc);
@@ -2583,7 +2508,6 @@ static void mdss_dsi_split_link_clk_cfg(struct mdss_dsi_ctrl_pdata *ctrl,
 
 int mdss_dsi_post_clkon_cb(void *priv,
 			   enum mdss_dsi_clk_type clk,
-			   enum mdss_dsi_lclk_type l_type,
 			   enum mdss_dsi_clk_state curr_state)
 {
 	int rc = 0;
@@ -2602,22 +2526,6 @@ int mdss_dsi_post_clkon_cb(void *priv,
 		if (mmss_clamp)
 			mdss_dsi_ctrl_setup(ctrl);
 
-		rc = mdss_dsi_clamp_ctrl(ctrl, 0);
-		if (rc) {
-			pr_err("%s: Failed to disable dsi clamps. rc=%d\n",
-				__func__, rc);
-			goto error;
-		}
-
-		/*
-		 * Phy setup is needed if coming out of idle
-		 * power collapse with clamps enabled.
-		 */
-		if (ctrl->phy_power_off || mmss_clamp)
-			mdss_dsi_phy_power_on(ctrl, mmss_clamp);
-	}
-
-	if ((clk & MDSS_DSI_LINK_CLK) && (l_type == MDSS_DSI_LINK_LP_CLK)) {
 		if (ctrl->ulps && mmss_clamp) {
 			/*
 			 * ULPS Entry Request. This is needed if the lanes were
@@ -2634,46 +2542,54 @@ int mdss_dsi_post_clkon_cb(void *priv,
 			 * ULPS.
 			 */
 			ctrl->ulps = false;
-			rc = mdss_dsi_ulps_config(ctrl, 1, true);
+			rc = mdss_dsi_ulps_config(ctrl, 1);
 			if (rc) {
 				pr_err("%s: Failed to enter ULPS. rc=%d\n",
 					__func__, rc);
 				goto error;
 			}
+		}
 
-			/* toggle the resync FIFO everytime clock changes */
-			if ((ctrl->shared_data->phy_rev == DSI_PHY_REV_30) &&
-					!pdata->panel_info.cont_splash_enabled)
-				mdss_dsi_phy_v3_toggle_resync_fifo(ctrl);
+		rc = mdss_dsi_clamp_ctrl(ctrl, 0);
+		if (rc) {
+			pr_err("%s: Failed to disable dsi clamps. rc=%d\n",
+				__func__, rc);
+			goto error;
+		}
 
-			rc = mdss_dsi_ulps_config(ctrl, 0, false);
+		/*
+		 * Phy setup is needed if coming out of idle
+		 * power collapse with clamps enabled.
+		 */
+		if (ctrl->phy_power_off || mmss_clamp)
+			mdss_dsi_phy_power_on(ctrl, mmss_clamp);
+	}
+	if (clk & MDSS_DSI_LINK_CLK) {
+		/* toggle the resync FIFO everytime clock changes */
+		if ((ctrl->shared_data->phy_rev == DSI_PHY_REV_30) &&
+				!pdata->panel_info.cont_splash_enabled)
+			mdss_dsi_phy_v3_toggle_resync_fifo(ctrl);
+
+		if (ctrl->ulps) {
+			rc = mdss_dsi_ulps_config(ctrl, 0);
 			if (rc) {
 				pr_err("%s: failed to disable ulps, rc= %d\n",
 				       __func__, rc);
 				goto error;
 			}
 		}
-
 		if (pdata->panel_info.mipi.force_clk_lane_hs)
 			mdss_dsi_cfg_lane_ctrl(ctrl, BIT(28), 1);
 
 		/* enable split link for cmn clk cfg1 */
 		mdss_dsi_split_link_clk_cfg(ctrl, 1);
-
-		/* Enable HS TX driver in DSI PHY if applicable */
-		if ((clk & MDSS_DSI_LINK_CLK) &&
-				(l_type == MDSS_DSI_LINK_HS_CLK))
-			mdss_dsi_phy_hstx_drv_ctrl(ctrl, true);
 	}
-
-
 error:
 	return rc;
 }
 
 int mdss_dsi_post_clkoff_cb(void *priv,
 			    enum mdss_dsi_clk_type clk_type,
-			    enum mdss_dsi_lclk_type l_type,
 			    enum mdss_dsi_clk_state curr_state)
 {
 	int rc = 0;
@@ -2698,8 +2614,7 @@ int mdss_dsi_post_clkoff_cb(void *priv,
 			 * supplies which support turning off in low power
 			 * state
 			 */
-			if ((ctrl->ctrl_state & CTRL_STATE_DSI_ACTIVE) &&
-				(i != DSI_CORE_PM))
+			if (ctrl->ctrl_state & CTRL_STATE_DSI_ACTIVE)
 				if (!sdata->power_data[i].vreg_config
 						->lp_disable_allowed)
 					continue;
@@ -2722,23 +2637,12 @@ int mdss_dsi_post_clkoff_cb(void *priv,
 				ctrl->core_power = false;
 			}
 		}
-
-		/*
-		 * temp workaround until framework issues pertaining to LP2
-		 * power state transitions are fixed. For now, we internally
-		 * transition to LP2 state whenever core power is turned off
-		 * in LP1 state
-		 */
-		if (mdss_dsi_is_panel_on_lp(pdata))
-			mdss_dsi_panel_power_ctrl(pdata,
-				MDSS_PANEL_POWER_LP2);
 	}
 	return rc;
 }
 
 int mdss_dsi_pre_clkon_cb(void *priv,
 			  enum mdss_dsi_clk_type clk_type,
-			  enum mdss_dsi_lclk_type l_type,
 			  enum mdss_dsi_clk_state new_state)
 {
 	int rc = 0;
@@ -2753,7 +2657,7 @@ int mdss_dsi_pre_clkon_cb(void *priv,
 	}
 
 	if ((clk_type & MDSS_DSI_CORE_CLK) && (new_state == MDSS_DSI_CLK_ON) &&
-	    (ctrl->core_power == false)) {
+	    (!ctrl->core_power)) {
 		sdata = ctrl->shared_data;
 		pdata = &ctrl->panel_data;
 		/*
@@ -2769,7 +2673,6 @@ int mdss_dsi_pre_clkon_cb(void *priv,
 		for (i = DSI_CORE_PM; i < DSI_MAX_PM; i++) {
 			if ((ctrl->ctrl_state & CTRL_STATE_DSI_ACTIVE) &&
 				(!pdata->panel_info.cont_splash_enabled) &&
-				(i != DSI_CORE_PM) &&
 				(!sdata->power_data[i].vreg_config
 						->lp_disable_allowed))
 				continue;
@@ -2790,38 +2693,6 @@ int mdss_dsi_pre_clkon_cb(void *priv,
 			}
 
 		}
-		/*
-		 * temp workaround until framework issues pertaining to LP2
-		 * power state transitions are fixed. For now, if we intend to
-		 * send a frame update when in LP1, we have to explicitly exit
-		 * LP2 state here
-		 */
-		if (mdss_dsi_is_panel_on_ulp(pdata))
-			mdss_dsi_panel_power_ctrl(pdata, MDSS_PANEL_POWER_LP1);
-	}
-
-	/* Disable dynamic clock gating*/
-	if (ctrl->mdss_util->dyn_clk_gating_ctrl)
-		ctrl->mdss_util->dyn_clk_gating_ctrl(0);
-
-	if ((clk_type & MDSS_DSI_LINK_CLK) &&
-		(l_type == MDSS_DSI_LINK_HS_CLK)) {
-		u32 data = 0;
-
-		data = MIPI_INP((ctrl->ctrl_io.base) + 0x0120);
-		/*
-		 * For 12nm PHY, the PLL unlock bit in DSI_CLK_STATUS gets set
-		 * when PLL is turned off. When device comes out of static
-		 * screen without the DSI controller getting power collapsed,
-		 * the bit might not clear sometimes. Clear the bit before
-		 * turning ON the PLL. This avoids false error interrupt due to
-		 * PLL unlocked bit after PLL is turned ON.
-		 */
-		if (data & BIT(16)) {
-			pr_debug("pll unlocked: 0x%x\n", data);
-			MIPI_OUTP((ctrl->ctrl_io.base) + 0x120, BIT(16));
-		}
-
 	}
 
 	if ((clk_type & MDSS_DSI_LINK_CLK) &&

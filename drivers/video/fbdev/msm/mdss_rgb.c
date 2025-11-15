@@ -1,15 +1,5 @@
-/* Copyright (c) 2018, 2020, The Linux Foundation. All rights reserved.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 and
- * only version 2 as published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- */
+// SPDX-License-Identifier: GPL-2.0-only
+/* Copyright (c) 2018, 2020, The Linux Foundation. All rights reserved. */
 
 
 #include <linux/module.h>
@@ -459,8 +449,8 @@ static int mdss_rgb_ctrl_clock_init(struct platform_device *ctrl_pdev,
 
 	info.core_clks.mdp_core_clk = rgb_data->mdp_core_clk;
 	info.core_clks.mmss_misc_ahb_clk = rgb_data->mmss_misc_ahb_clk;
-	info.link_hs_clks.byte_clk = rgb_data->byte_clk_rgb;
-	info.link_hs_clks.pixel_clk = rgb_data->pixel_clk_rgb;
+	info.link_clks.byte_clk = rgb_data->byte_clk_rgb;
+	info.link_clks.pixel_clk = rgb_data->pixel_clk_rgb;
 
 	info.priv_data = rgb_data;
 	snprintf(info.name, sizeof(info.name), "DSI0");
@@ -571,7 +561,7 @@ static int mdss_rgb_set_clk_src(struct mdss_rgb_data *ctrl)
 		goto error;
 	}
 
-	pr_debug("%s: rgb clock source set to pixel", __func__);
+	pr_debug("%s: rgb clock source set to pixel\n", __func__);
 error:
 	return rc;
 }

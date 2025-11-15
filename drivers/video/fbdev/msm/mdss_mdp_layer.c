@@ -1,15 +1,5 @@
-/* Copyright (c) 2012-2020, The Linux Foundation. All rights reserved.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 and
- * only version 2 as published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- */
+// SPDX-License-Identifier: GPL-2.0-only
+/* Copyright (c) 2012-2020, The Linux Foundation. All rights reserved. */
 
 #define pr_fmt(fmt)	"%s: " fmt, __func__
 
@@ -865,7 +855,7 @@ static int __layer_param_check(struct msm_fb_data_type *mfd,
 
 	if (layer->dst_rect.w < min_dst_size ||
 		layer->dst_rect.h < min_dst_size) {
-		pr_err("invalid destination resolution (%dx%d)",
+		pr_err("invalid destination resolution (%dx%d)\n",
 		       layer->dst_rect.w, layer->dst_rect.h);
 		return -EINVAL;
 	}
@@ -1315,7 +1305,8 @@ static int __configure_pipe_params(struct msm_fb_data_type *mfd,
 
 	if (pipe->dst.x >= left_lm_w)
 		pipe->overfetch_disable |= OVERFETCH_DISABLE_RIGHT;
-		pr_debug("overfetch flags=%x\n", pipe->overfetch_disable);
+			pr_debug("overfetch flags=%x\n",
+				pipe->overfetch_disable);
 	} else {
 		pipe->overfetch_disable = 0;
 	}
@@ -1476,7 +1467,7 @@ static int __handle_buffer_fences(struct msm_fb_data_type *mfd,
 	}
 
 	i = mdss_fb_wait_for_fence(sync_pt_data);
-	if (i > 0)
+	if (i)
 		pr_warn("%s: waited on %d active fences\n",
 			sync_pt_data->fence_name, i);
 
@@ -1493,9 +1484,8 @@ static int __handle_buffer_fences(struct msm_fb_data_type *mfd,
 				sync_pt_data->fence_name, layer->buffer.fence);
 			ret = -EINVAL;
 			break;
-		} else {
-			sync_pt_data->acq_fen[acq_fen_count++] = fence;
 		}
+		sync_pt_data->acq_fen[acq_fen_count++] = fence;
 	}
 	sync_pt_data->acq_fen_cnt = acq_fen_count;
 	if (ret)
@@ -2112,10 +2102,10 @@ static int __multirect_validate_mode(struct msm_fb_data_type *mfd,
 			yoffset = 0;
 
 		/*
-		* time multiplexed is possible only if the y position of layers
-		* is not overlapping and there is sufficient time to buffer
-		* 2 lines/tiles.  Otherwise use parallel fetch mode
-		*/
+		 * time multiplexed is possible only if the y position of layers
+		 * is not overlapping and there is sufficient time to buffer
+		 * 2 lines/tiles.  Otherwise use parallel fetch mode
+		 */
 		threshold = 2;
 		if (is_ubwc) {
 			struct mdss_mdp_format_params_ubwc *uf;
@@ -2450,7 +2440,7 @@ static int __validate_layers(struct msm_fb_data_type *mfd,
 
 	struct mdss_mdp_mixer *mixer = NULL;
 	struct mdp_input_layer *layer = NULL, *layer_list;
-	struct mdss_mdp_validate_info_t validate_info_list[MAX_LAYER_COUNT];
+	struct mdss_mdp_validate_info_t *validate_info_list = NULL;
 	bool is_single_layer = false, force_validate;
 	enum layer_pipe_q pipe_q_type;
 	enum layer_zorder_used zorder_used[MDSS_MDP_MAX_STAGE] = {0};
@@ -2466,8 +2456,13 @@ static int __validate_layers(struct msm_fb_data_type *mfd,
 		goto validate_skip;
 
 	layer_list = commit->input_layers;
-	memset(validate_info_list, 0,
-	       sizeof(*validate_info_list) * layer_count);
+
+	validate_info_list = kcalloc(layer_count, sizeof(*validate_info_list),
+				     GFP_KERNEL);
+	if (!validate_info_list) {
+		ret = -ENOMEM;
+		goto end;
+	}
 
 	for (i = 0; i < layer_count; i++) {
 		if (layer_list[i].dst_rect.x >= left_lm_w)
@@ -2758,6 +2753,7 @@ validate_exit:
 	}
 	mutex_unlock(&mdp5_data->list_lock);
 end:
+	kfree(validate_info_list);
 	mutex_unlock(&mdp5_data->ov_lock);
 
 	pr_debug("fb%d validated layers =%d\n", mfd->index, i);
@@ -2772,7 +2768,7 @@ int __is_cwb_requested(uint32_t commit_flags)
 
 	req = commit_flags & MDP_COMMIT_CWB_EN;
 	if (req && !test_bit(MDSS_CAPS_CWB_SUPPORTED, mdata->mdss_caps_map)) {
-		pr_err("CWB not supported");
+		pr_err("CWB not supported\n");
 		return -ENODEV;
 	}
 	return req;
@@ -2793,7 +2789,6 @@ int __is_cwb_requested(uint32_t commit_flags)
 int mdss_mdp_layer_pre_commit(struct msm_fb_data_type *mfd,
 	struct file *file, struct mdp_layer_commit_v1 *commit)
 {
-	struct mdss_mdp_validate_info_t validate_info_list[MAX_LAYER_COUNT];
 	int ret, i;
 	int layer_count = commit->input_layer_cnt;
 	bool validate_failed = false;
@@ -2802,6 +2797,7 @@ int mdss_mdp_layer_pre_commit(struct msm_fb_data_type *mfd,
 	struct mdp_input_layer *layer_list;
 	struct mdss_overlay_private *mdp5_data;
 	struct mdss_mdp_data *src_data[MDSS_MDP_MAX_SSPP];
+	struct mdss_mdp_validate_info_t *validate_info_list;
 	struct mdss_mdp_ctl *sctl = NULL;
 
 	mdp5_data = mfd_to_mdp5_data(mfd);
@@ -2842,8 +2838,10 @@ int mdss_mdp_layer_pre_commit(struct msm_fb_data_type *mfd,
 		return 0;
 	}
 
-	memset(validate_info_list, 0,
-	       sizeof(*validate_info_list) * layer_count);
+	validate_info_list = kcalloc(layer_count, sizeof(*validate_info_list),
+				     GFP_KERNEL);
+	if (!validate_info_list)
+		return -ENOMEM;
 
 	for (i = 0; i < layer_count; i++) {
 		if (!validate_info_list[i].layer) {
@@ -2853,7 +2851,7 @@ int mdss_mdp_layer_pre_commit(struct msm_fb_data_type *mfd,
 			if (IS_ERR_VALUE((unsigned long) ret)) {
 				pr_err("error updating multirect config. ret=%d i=%d\n",
 					ret, i);
-				return ret;
+				goto end;
 			}
 		}
 	}
@@ -2871,7 +2869,7 @@ int mdss_mdp_layer_pre_commit(struct msm_fb_data_type *mfd,
 		ret = __validate_layers(mfd, file, commit);
 		if (ret) {
 			pr_err("__validate_layers failed. rc=%d\n", ret);
-			return ret;
+			goto end;
 		}
 	} else {
 		/*
@@ -2886,7 +2884,7 @@ int mdss_mdp_layer_pre_commit(struct msm_fb_data_type *mfd,
 	ret = mdss_mdp_overlay_start(mfd);
 	if (ret) {
 		pr_err("unable to start overlay %d (%d)\n", mfd->index, ret);
-		return ret;
+		goto end;
 	}
 
 	mutex_lock(&mdp5_data->list_lock);
@@ -2908,7 +2906,7 @@ int mdss_mdp_layer_pre_commit(struct msm_fb_data_type *mfd,
 
 	ret = __handle_buffer_fences(mfd, commit, layer_list);
 	if (ret) {
-		pr_err("failed to handle fences for fb: %d", mfd->index);
+		pr_err("failed to handle fences for fb: %d\n", mfd->index);
 		goto map_err;
 	}
 map_err:
@@ -2919,6 +2917,8 @@ map_err:
 				mdss_mdp_overlay_buf_free(mfd, src_data[i]);
 		mutex_unlock(&mdp5_data->list_lock);
 	}
+end:
+	kfree(validate_info_list);
 
 	return ret;
 }

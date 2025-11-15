@@ -1,13 +1,7 @@
-/* Copyright (c) 2016-2019, The Linux Foundation. All rights reserved.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 and
- * only version 2 as published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Copyright (c) 2016-2020, The Linux Foundation. All rights reserved.
+ * Copyright (C) 2021 XiaoMi, Inc.
  */
 
 #include <linux/of.h>
@@ -897,32 +891,74 @@ int fg_get_msoc_raw(struct fg_dev *fg, int *val)
 		return -EINVAL;
 	}
 
-	fg_dbg(fg, FG_POWER_SUPPLY, "raw: 0x%02x\n", cap[0]);
+//	fg_dbg(fg, FG_POWER_SUPPLY, "raw: 0x%02x\n", cap[0]);
 	*val = cap[0];
 	return 0;
 }
 
+static bool optimized_soc_flag;
 int fg_get_msoc(struct fg_dev *fg, int *msoc)
 {
 	int rc;
+	int raw_msoc;
 
 	rc = fg_get_msoc_raw(fg, msoc);
 	if (rc < 0)
 		return rc;
 
-	/*
-	 * To have better endpoints for 0 and 100, it is good to tune the
-	 * calculation discarding values 0 and 255 while rounding off. Rest
-	 * of the values 1-254 will be scaled to 1-99. DIV_ROUND_UP will not
-	 * be suitable here as it rounds up any value higher than 252 to 100.
-	 */
-	if (*msoc == FULL_SOC_RAW)
-		*msoc = 100;
-	else if (*msoc == 0)
-		*msoc = 0;
-	else
-		*msoc = DIV_ROUND_CLOSEST((*msoc - 1) * (FULL_CAPACITY - 2),
-				FULL_SOC_RAW - 2) + 1;
+	rc = fg_get_msoc_raw(fg, &raw_msoc);
+	if (rc < 0)
+		return rc;
+
+	if (fg->param.smooth_batt_flag) {
+//		pr_info("===raw_msoc:%d\n", raw_msoc);
+
+		if (raw_msoc >= 255) {
+			*msoc = FULL_CAPACITY;
+		} else if (raw_msoc >= 252 && !optimized_soc_flag && fg->report_full) {
+			*msoc = FULL_CAPACITY;
+			optimized_soc_flag = true;
+		} else if (raw_msoc >= 252 && !optimized_soc_flag && !fg->report_full) {
+			*msoc = FULL_CAPACITY - 1;
+		} else if (raw_msoc >= 245 && !optimized_soc_flag) {
+			*msoc = FULL_CAPACITY - 1;
+		} else if (raw_msoc >= 245 && optimized_soc_flag){
+			*msoc = FULL_CAPACITY;
+		} else if (raw_msoc > 19) {
+			*msoc = DIV_ROUND_CLOSEST(raw_msoc * FULL_CAPACITY, FULL_SOC_RAW) + 3;
+		} else if (raw_msoc > 0) {
+			*msoc = raw_msoc / 2 + 1;
+		} else if (raw_msoc == 0) {
+			*msoc = 0;
+		} else {
+			*msoc = 0;
+		}
+
+		if (raw_msoc < 245)
+			optimized_soc_flag = false;
+	} else {
+		/*
+		 * To have better endpoints for 0 and 100, it is good to tune the
+		 * calculation discarding values 0 and 255 while rounding off. Rest
+		 * of the values 1-254 will be scaled to 1-99. DIV_ROUND_UP will not
+		 * be suitable here as it rounds up any value higher than 252 to 100.
+		 */
+		if ((*msoc >= FULL_SOC_REPORT_THR - 2)
+					&& (*msoc < FULL_SOC_RAW) && fg->report_full) {
+			*msoc = DIV_ROUND_CLOSEST(*msoc * FULL_CAPACITY, FULL_SOC_RAW) + 1;
+			if (*msoc >= FULL_CAPACITY)
+				*msoc = FULL_CAPACITY;
+		} else if (*msoc == FULL_SOC_RAW)
+			*msoc = 100;
+		else if (*msoc == 0)
+			*msoc = 0;
+		else if (*msoc >= FULL_SOC_REPORT_THR - 4 && *msoc <= FULL_SOC_REPORT_THR - 3 && fg->report_full)
+			*msoc = DIV_ROUND_CLOSEST(*msoc * FULL_CAPACITY, FULL_SOC_RAW);
+		else
+			*msoc = DIV_ROUND_CLOSEST((*msoc - 1) * (FULL_CAPACITY - 2),
+					FULL_SOC_RAW - 2) + 1;
+	}
+
 	return 0;
 }
 
@@ -1650,6 +1686,7 @@ static const struct file_operations fg_alg_flags_fops = {
 int fg_debugfs_create(struct fg_dev *fg)
 {
 	int rc;
+	struct dentry *file;
 
 	pr_debug("Creating debugfs file-system\n");
 	fg->dfs_root = debugfs_create_dir("fg", NULL);
@@ -1660,6 +1697,13 @@ int fg_debugfs_create(struct fg_dev *fg)
 			pr_err("error creating fg dfs root rc=%ld\n",
 			       (long)fg->dfs_root);
 		return -ENODEV;
+	}
+
+	file = debugfs_create_u32("debug_mask", 0600, fg->dfs_root,
+			fg->debug_mask);
+	if (IS_ERR_OR_NULL(file)) {
+		pr_err("failed to create debug_mask\n");
+		goto err_remove_fs;
 	}
 
 	rc = fg_sram_debugfs_create(fg);
@@ -1706,3 +1750,4 @@ void fg_relax(struct fg_dev *fg, int awake_reason)
 
 	spin_unlock(&fg->awake_lock);
 }
+

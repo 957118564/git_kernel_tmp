@@ -122,7 +122,6 @@ static int cryptomgr_schedule_probe(struct crypto_larval *larval)
 		int notnum = 0;
 
 		name = ++p;
-		len = 0;
 
 		for (; isalnum(*p) || *p == '-' || *p == '_'; p++)
 			notnum |= !isdigit(*p);
@@ -193,6 +192,8 @@ static int cryptomgr_schedule_probe(struct crypto_larval *larval)
 	thread = kthread_run(cryptomgr_probe, param, "cryptomgr_probe");
 	if (IS_ERR(thread))
 		goto err_put_larval;
+
+	wait_for_completion_interruptible(&larval->completion);
 
 	return NOTIFY_STOP;
 

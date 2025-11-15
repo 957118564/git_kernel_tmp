@@ -105,11 +105,11 @@ config SCSI_UFS_TEST
 	tristate "Universal Flash Storage host controller driver unit-tests"
 	depends on SCSI_UFSHCD && IOSCHED_TEST
 	default m
-	---help---
-	This adds UFS Host controller unit-test framework.
-	The UFS unit-tests register as a block device test utility to
-	the test-iosched and will be initiated when the test-iosched will
-	be chosen to be the active I/O scheduler.
+	help
+	  This adds UFS Host controller unit-test framework.
+	  The UFS unit-tests register as a block device test utility to
+	  the test-iosched and will be initiated when the test-iosched will
+	  be chosen to be the active I/O scheduler.
 
 config SCSI_UFSHCD_CMD_LOGGING
 	bool "Universal Flash Storage host controller driver layer command logging support"
@@ -123,61 +123,14 @@ config SCSI_UFSHCD_CMD_LOGGING
 	  Select this if you want above mentioned debug information captured.
 	  If unsure, say N.
 
-config UFSFEATURE30
-	bool "UFS feature activate for UFS3.0"
-	default n
-	depends on SCSI_UFSHCD
-	help
-	UFS feature activate such as hpb, tw and etc.
+config SCSI_UFS_HISI
+	tristate "Hisilicon specific hooks to UFS controller platform driver"
+	depends on (ARCH_HISI || COMPILE_TEST) && SCSI_UFSHCD_PLATFORM
+	---help---
+	  This selects the Hisilicon specific additions to UFSHCD platform driver.
 
-config UFSFEATURE31
-	bool "UFS feature activate for UFS3.1"
-	default n
-	depends on SCSI_UFSHCD
-	help
-	UFS feature activate such as hpb, tw and etc.
-
-config UFSFEATURE
-	bool "UFS feature activate"
-	default n
-	depends on SCSI_UFSHCD
-	help
-	UFS feature activate such as hpb, tw and etc.
-
-config UFSHPB
-	bool "UFS Host Performance Booster support"
-	default n
-	depends on SCSI_UFSHCD
-	help
-	UFS HPB Feature Enable
-
-config HPB_ERR_INJECTION
-	bool "HPB ERROR INJECTION"
-	depends on SCSI_UFSHCD && UFSHPB
-	help
-	error injection for checking HPB entry integrity
-
-config UFSTW
-	bool "UFS Turbo Write support"
-	default n
-	depends on SCSI_UFSHCD
-	help
-	UFS TW Feature Enable
-
-config UFSTW_IGNORE_GUARANTEE_BIT
-	bool "Ignore UFS Turbo Write Life Time Guarantee bit for POC"
-	default n
-	depends on SCSI_UFSHCD && UFSTW
-	help
-	ignore the guarantee bit[31] of dTurboWriteBufferLifeTimeEst for PoC
-
-config UFSTW_BOOT_ENABLED
-        bool "Turbo Write enabled at boot time"
-	default n
-	depends on SCSI_UFSHCD && UFSTW
-	help
-	fTurboWriteEn and fTurboWriteBufferFlushDuringHibnerEnter flags
-	are enabled at boot time.
+	  Select this if you have UFS controller on Hisilicon chipset.
+	  If unsure, say N.
 
 config SCSI_UFS_CRYPTO
 	bool "UFS Crypto Engine Support"

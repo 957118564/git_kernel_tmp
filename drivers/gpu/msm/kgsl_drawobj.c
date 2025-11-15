@@ -1,13 +1,6 @@
-/* Copyright (c) 2016-2019,2021, The Linux Foundation. All rights reserved.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 and
- * only version 2 as published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Copyright (c) 2016-2020, The Linux Foundation. All rights reserved.
  */
 
 /*
@@ -25,16 +18,14 @@
  * goes to zero indicating no more pending events.
  */
 
-#include <linux/uaccess.h>
-#include <linux/list.h>
-#include <linux/compat.h>
+#include <linux/slab.h>
 
-#include "kgsl.h"
+#include "adreno_drawctxt.h"
+#include "kgsl_compat.h"
 #include "kgsl_device.h"
 #include "kgsl_drawobj.h"
 #include "kgsl_sync.h"
 #include "kgsl_trace.h"
-#include "kgsl_compat.h"
 
 /*
  * Define an kmem cache for the memobj & sparseobj structures since we
@@ -43,7 +34,6 @@
 static struct kmem_cache *memobjs_cache;
 static struct kmem_cache *sparseobjs_cache;
 
-#ifdef CONFIG_FENCE_DEBUG
 static void free_fence_names(struct kgsl_drawobj_sync *syncobj)
 {
 	unsigned int i;
@@ -55,7 +45,6 @@ static void free_fence_names(struct kgsl_drawobj_sync *syncobj)
 			kfree(event->info.fences);
 	}
 }
-#endif
 
 void kgsl_drawobj_destroy_object(struct kref *kref)
 {
@@ -68,9 +57,7 @@ void kgsl_drawobj_destroy_object(struct kref *kref)
 	switch (drawobj->type) {
 	case SYNCOBJ_TYPE:
 		syncobj = SYNCOBJ(drawobj);
-#ifdef CONFIG_FENCE_DEBUG
 		free_fence_names(syncobj);
-#endif
 		kfree(syncobj->synclist);
 		kfree(syncobj);
 		break;
@@ -111,24 +98,22 @@ void kgsl_dump_syncpoints(struct kgsl_device *device,
 			break;
 		}
 		case KGSL_CMD_SYNCPOINT_TYPE_FENCE: {
-#ifdef CONFIG_FENCE_DEBUG
 			int j;
 			struct event_fence_info *info = &event->info;
 
 			for (j = 0; j < info->num_fences; j++)
 				dev_err(device->dev, "[%d]  fence: %s\n",
 					i, info->fences[j].name);
-#endif
 			break;
 		}
 		}
 	}
 }
 
-static void syncobj_timer(unsigned long data)
+static void syncobj_timer(struct timer_list *t)
 {
 	struct kgsl_device *device;
-	struct kgsl_drawobj_sync *syncobj = (struct kgsl_drawobj_sync *) data;
+	struct kgsl_drawobj_sync *syncobj = from_timer(syncobj, t, timer);
 	struct kgsl_drawobj *drawobj;
 	struct kgsl_drawobj_sync_event *event;
 	unsigned int i;
@@ -152,6 +137,10 @@ static void syncobj_timer(unsigned long data)
 		"kgsl: possible gpu syncpoint deadlock for context %u timestamp %u\n",
 		drawobj->context->id, drawobj->timestamp);
 
+	set_bit(ADRENO_CONTEXT_FENCE_LOG, &drawobj->context->priv);
+	kgsl_context_dump(drawobj->context);
+	clear_bit(ADRENO_CONTEXT_FENCE_LOG, &drawobj->context->priv);
+
 	dev_err(device->dev, "      pending events:\n");
 
 	for (i = 0; i < syncobj->numsyncs; i++) {
@@ -166,14 +155,12 @@ static void syncobj_timer(unsigned long data)
 				i, event->context->id, event->timestamp);
 			break;
 		case KGSL_CMD_SYNCPOINT_TYPE_FENCE: {
-#ifdef CONFIG_FENCE_DEBUG
 			int j;
 			struct event_fence_info *info = &event->info;
 
 			for (j = 0; j < info->num_fences; j++)
 				dev_err(device->dev, "       [%u] FENCE %s\n",
 					i, info->fences[j].name);
-#endif
 			break;
 		}
 		}
@@ -328,6 +315,9 @@ static void drawobj_destroy_cmd(struct kgsl_drawobj *drawobj)
 
 	/* Destroy the memlist we created */
 	memobj_list_free(&cmdobj->memlist);
+
+	if (drawobj->type & CMDOBJ_TYPE)
+		atomic_dec(&drawobj->context->proc_priv->cmd_count);
 }
 
 /**
@@ -359,13 +349,11 @@ EXPORT_SYMBOL(kgsl_drawobj_destroy);
 static bool drawobj_sync_fence_func(void *priv)
 {
 	struct kgsl_drawobj_sync_event *event = priv;
-#ifdef CONFIG_FENCE_DEBUG
 	int i;
 
 	for (i = 0; i < event->info.num_fences; i++)
 		trace_syncpoint_fence_expire(event->syncobj,
 			event->info.fences[i].name);
-#endif
 
 	/*
 	 * Only call kgsl_drawobj_put() if it's not marked for cancellation
@@ -391,11 +379,7 @@ static int drawobj_add_sync_fence(struct kgsl_device *device,
 	struct kgsl_cmd_syncpoint_fence *sync = priv;
 	struct kgsl_drawobj *drawobj = DRAWOBJ(syncobj);
 	struct kgsl_drawobj_sync_event *event;
-#ifdef CONFIG_FENCE_DEBUG
 	unsigned int id, i;
-#else
-	unsigned int id;
-#endif
 
 	kref_get(&drawobj->refcount);
 
@@ -433,10 +417,8 @@ static int drawobj_add_sync_fence(struct kgsl_device *device,
 		return ret;
 	}
 
-#ifdef CONFIG_FENCE_DEBUG
 	for (i = 0; i < event->info.num_fences; i++)
 		trace_syncpoint_fence(syncobj, event->info.fences[i].name);
-#endif
 
 	return 0;
 }
@@ -476,9 +458,9 @@ static int drawobj_add_sync_timestamp(struct kgsl_device *device,
 			&queued);
 
 		if (timestamp_cmp(sync->timestamp, queued) > 0) {
-			KGSL_DRV_ERR(device,
-			"Cannot create syncpoint for future timestamp %d (current %d)\n",
-				sync->timestamp, queued);
+			dev_err(device->dev,
+				     "Cannot create syncpoint for future timestamp %d (current %d)\n",
+				     sync->timestamp, queued);
 			goto done;
 		}
 	}
@@ -546,27 +528,22 @@ int kgsl_drawobj_sync_add_sync(struct kgsl_device *device,
 		func = drawobj_add_sync_fence;
 		break;
 	default:
-		KGSL_DRV_ERR(device,
-			"bad syncpoint type ctxt %d type 0x%x size %zu\n",
-			drawobj->context->id, sync->type, sync->size);
+		dev_err(device->dev,
+			     "bad syncpoint type ctxt %d type 0x%x size %zu\n",
+			     drawobj->context->id, sync->type, sync->size);
 		return -EINVAL;
 	}
 
 	if (sync->size != psize) {
-		KGSL_DRV_ERR(device,
-			"bad syncpoint size ctxt %d type 0x%x size %zu\n",
-			drawobj->context->id, sync->type, sync->size);
+		dev_err(device->dev,
+			     "bad syncpoint size ctxt %d type 0x%x size %zu\n",
+			     drawobj->context->id, sync->type, sync->size);
 		return -EINVAL;
 	}
 
-	priv = kzalloc(sync->size, GFP_KERNEL);
-	if (priv == NULL)
-		return -ENOMEM;
-
-	if (copy_from_user(priv, sync->priv, sync->size)) {
-		kfree(priv);
-		return -EFAULT;
-	}
+	priv = memdup_user(sync->priv, sync->size);
+	if (IS_ERR(priv))
+		return PTR_ERR(priv);
 
 	ret = func(device, syncobj, priv);
 	kfree(priv);
@@ -581,7 +558,6 @@ static void add_profiling_buffer(struct kgsl_device *device,
 {
 	struct kgsl_mem_entry *entry;
 	struct kgsl_drawobj *drawobj = DRAWOBJ(cmdobj);
-	u64 start;
 
 	if (!(drawobj->flags & KGSL_DRAWOBJ_PROFILING))
 		return;
@@ -598,27 +574,41 @@ static void add_profiling_buffer(struct kgsl_device *device,
 			gpuaddr);
 
 	if (entry != NULL) {
-		start = id ? (entry->memdesc.gpuaddr + offset) : gpuaddr;
-		/*
-		 * Make sure there is enough room in the object to store the
-		 * entire profiling buffer object
-		 */
-		if (!kgsl_gpuaddr_in_memdesc(&entry->memdesc, gpuaddr, size) ||
-			!kgsl_gpuaddr_in_memdesc(&entry->memdesc, start,
-				sizeof(struct kgsl_drawobj_profiling_buffer))) {
+		if (!kgsl_gpuaddr_in_memdesc(&entry->memdesc, gpuaddr, size)) {
 			kgsl_mem_entry_put(entry);
 			entry = NULL;
 		}
 	}
 
 	if (entry == NULL) {
-		KGSL_DRV_ERR(device,
+		dev_err(device->dev,
 			"ignore bad profile buffer ctxt %d id %d offset %lld gpuaddr %llx size %lld\n",
 			drawobj->context->id, id, offset, gpuaddr, size);
 		return;
 	}
 
-	cmdobj->profiling_buffer_gpuaddr = start;
+
+	if (!id) {
+		cmdobj->profiling_buffer_gpuaddr = gpuaddr;
+	} else {
+		u64 off = offset + sizeof(struct kgsl_drawobj_profiling_buffer);
+
+		/*
+		 * Make sure there is enough room in the object to store the
+		 * entire profiling buffer object
+		 */
+		if (off < offset || off >= entry->memdesc.size) {
+			dev_err(device->dev,
+				"ignore invalid profile offset ctxt %d id %d offset %lld gpuaddr %llx size %lld\n",
+			drawobj->context->id, id, offset, gpuaddr, size);
+			kgsl_mem_entry_put(entry);
+			return;
+		}
+
+		cmdobj->profiling_buffer_gpuaddr =
+			entry->memdesc.gpuaddr + offset;
+	}
+
 	cmdobj->profiling_buf_entry = entry;
 }
 
@@ -750,8 +740,7 @@ struct kgsl_drawobj_sync *kgsl_drawobj_sync_create(struct kgsl_device *device,
 
 	/* Add a timer to help debug sync deadlocks */
 	if (!IS_ERR(syncobj))
-		setup_timer(&syncobj->timer, syncobj_timer,
-				(unsigned long) syncobj);
+		timer_setup(&syncobj->timer, syncobj_timer, 0);
 
 	return syncobj;
 }
@@ -786,6 +775,9 @@ struct kgsl_drawobj_cmd *kgsl_drawobj_cmd_create(struct kgsl_device *device,
 
 		INIT_LIST_HEAD(&cmdobj->cmdlist);
 		INIT_LIST_HEAD(&cmdobj->memlist);
+
+		if (type & CMDOBJ_TYPE)
+			atomic_inc(&context->proc_priv->cmd_count);
 	}
 
 	return cmdobj;
@@ -1057,10 +1049,10 @@ int kgsl_drawobj_cmd_add_cmdlist(struct kgsl_device *device,
 
 		/* Sanity check the flags */
 		if (!(obj.flags & CMDLIST_FLAGS)) {
-			KGSL_DRV_ERR(device,
-				"invalid cmdobj ctxt %d flags %d id %d offset %lld addr %lld size %lld\n",
-				baseobj->context->id, obj.flags, obj.id,
-				obj.offset, obj.gpuaddr, obj.size);
+			dev_err(device->dev,
+				     "invalid cmdobj ctxt %d flags %d id %d offset %lld addr %lld size %lld\n",
+				     baseobj->context->id, obj.flags, obj.id,
+				     obj.offset, obj.gpuaddr, obj.size);
 			return -EINVAL;
 		}
 
@@ -1098,10 +1090,11 @@ int kgsl_drawobj_cmd_add_memlist(struct kgsl_device *device,
 			return ret;
 
 		if (!(obj.flags & KGSL_OBJLIST_MEMOBJ)) {
-			KGSL_DRV_ERR(device,
-				"invalid memobj ctxt %d flags %d id %d offset %lld addr %lld size %lld\n",
-				DRAWOBJ(cmdobj)->context->id, obj.flags,
-				obj.id, obj.offset, obj.gpuaddr, obj.size);
+			dev_err(device->dev,
+				     "invalid memobj ctxt %d flags %d id %d offset %lld addr %lld size %lld\n",
+				     DRAWOBJ(cmdobj)->context->id, obj.flags,
+				     obj.id, obj.offset, obj.gpuaddr,
+				     obj.size);
 			return -EINVAL;
 		}
 

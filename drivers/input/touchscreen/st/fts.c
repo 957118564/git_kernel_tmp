@@ -1,9 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
 /*
- * fts.c
- *
- * FTS Capacitive touch screen controller (FingerTipS)
- *
- * Copyright (C) 2016-2018, STMicroelectronics Limited.
+ * Copyright (C) 2016-2019, STMicroelectronics Limited.
  * Authors: AMG(Analog Mems Group)
  *
  *		marco.cali@st.com
@@ -39,13 +36,14 @@
 #include <linux/notifier.h>
 #include <linux/fb.h>
 #else
-#include <linux/msm_drm_notify.h>
+#include <drm/drm_panel.h>
 #endif
 
 #ifdef KERNEL_ABOVE_2_6_38
 #include <linux/input/mt.h>
 #endif
 
+#include <linux/input/touch_event_notify.h>
 
 #include "fts.h"
 #include "fts_lib/ftsCompensation.h"
@@ -59,16 +57,18 @@
 #include "fts_lib/ftsTool.h"
 #include "linux/moduleparam.h"
 
-
-
 #define LINK_KOBJ_NAME "tp"
+
+#define FTS_DVDD_VOL_MIN 1800000
+#define FTS_DVDD_VOL_MAX 1800000
+#define FTS_AVDD_VOL_MIN 3000000
+#define FTS_AVDD_VOL_MAX 3300000
 
 /*
  * Uncomment to use polling mode instead of interrupt mode.
  *
  */
 // #define FTS_USE_POLLING_MODE
-
 
 /*
  * Event installer helpers
@@ -77,8 +77,7 @@
 #define handler_name(_h) fts_##_h##_event_handler
 
 #define install_handler(_i, _evt, _hnd) \
-	(_i->event_dispatch_table[event_id(_evt)] = handler_name(_hnd))
-
+	(_i->event_dispatch_table[event_id(_evt)].handler = handler_name(_hnd))
 
 /*
  * Asyncronouns command helper
@@ -97,885 +96,6 @@ do { \
 
 #if defined(SCRIPTLESS) || defined(DRIVER_TEST)
 static struct class *fts_cmd_class;
-#endif
-
-static void fts_interrupt_enable(struct fts_ts_info *info);
-static irqreturn_t fts_interrupt_handler(int irq, void *handle);
-
-#ifdef CONFIG_ST_TRUSTED_TOUCH
-
-static struct hh_acl_desc *fts_vm_get_acl(enum hh_vm_names vm_name)
-{
-	struct hh_acl_desc *acl_desc;
-	hh_vmid_t vmid;
-
-	hh_rm_get_vmid(vm_name, &vmid);
-
-	acl_desc = kzalloc(offsetof(struct hh_acl_desc, acl_entries[1]),
-			GFP_KERNEL);
-	if (!acl_desc)
-		return ERR_PTR(ENOMEM);
-
-	acl_desc->n_acl_entries = 1;
-	acl_desc->acl_entries[0].vmid = vmid;
-	acl_desc->acl_entries[0].perms = HH_RM_ACL_R | HH_RM_ACL_W;
-
-	return acl_desc;
-}
-
-static struct hh_sgl_desc *fts_vm_get_sgl(struct trusted_touch_vm_info *vm_info)
-{
-	struct hh_sgl_desc *sgl_desc;
-	int i;
-
-	sgl_desc = kzalloc(offsetof(struct hh_sgl_desc,
-			sgl_entries[vm_info->iomem_list_size]), GFP_KERNEL);
-	if (!sgl_desc)
-		return ERR_PTR(ENOMEM);
-
-	sgl_desc->n_sgl_entries = vm_info->iomem_list_size;
-
-	for (i = 0; i < vm_info->iomem_list_size; i++) {
-		sgl_desc->sgl_entries[i].ipa_base = vm_info->iomem_bases[i];
-		sgl_desc->sgl_entries[i].size = vm_info->iomem_sizes[i];
-	}
-
-	return sgl_desc;
-}
-
-static int fts_populate_vm_info(struct fts_ts_info *info)
-{
-	int rc = 0;
-	struct trusted_touch_vm_info *vm_info;
-	struct device_node *np = info->client->dev.of_node;
-	int num_regs, num_sizes = 0;
-
-	vm_info = kzalloc(sizeof(struct trusted_touch_vm_info), GFP_KERNEL);
-	if (!vm_info) {
-		rc = -ENOMEM;
-		goto error;
-	}
-
-	info->vm_info = vm_info;
-	vm_info->irq_label = HH_IRQ_LABEL_TRUSTED_TOUCH;
-	vm_info->vm_name = HH_TRUSTED_VM;
-	rc = of_property_read_u32(np, "st,trusted-touch-spi-irq",
-			&vm_info->hw_irq);
-	if (rc) {
-		pr_err("Failed to read trusted touch SPI irq:%d\n", rc);
-		goto vm_error;
-	}
-	num_regs = of_property_count_u32_elems(np,
-			"st,trusted-touch-io-bases");
-	if (num_regs < 0) {
-		pr_err("Invalid number of IO regions specified\n");
-		rc = -EINVAL;
-		goto vm_error;
-	}
-
-	num_sizes = of_property_count_u32_elems(np,
-			"st,trusted-touch-io-sizes");
-	if (num_sizes < 0) {
-		pr_err("Invalid number of IO regions specified\n");
-		rc = -EINVAL;
-		goto vm_error;
-	}
-
-	if (num_regs != num_sizes) {
-		pr_err("IO bases and sizes doe not match\n");
-		rc = -EINVAL;
-		goto vm_error;
-	}
-
-	vm_info->iomem_list_size = num_regs;
-
-	vm_info->iomem_bases = kcalloc(num_regs, sizeof(*vm_info->iomem_bases),
-								GFP_KERNEL);
-	if (!vm_info->iomem_bases) {
-		rc = -ENOMEM;
-		goto vm_error;
-	}
-
-	rc = of_property_read_u32_array(np, "st,trusted-touch-io-bases",
-			vm_info->iomem_bases, vm_info->iomem_list_size);
-	if (rc) {
-		pr_err("Failed to read trusted touch io bases:%d\n", rc);
-		goto io_bases_error;
-	}
-
-	vm_info->iomem_sizes = kzalloc(
-			sizeof(*vm_info->iomem_sizes) * num_sizes, GFP_KERNEL);
-	if (!vm_info->iomem_sizes) {
-		rc = -ENOMEM;
-		goto io_bases_error;
-	}
-
-	rc = of_property_read_u32_array(np, "st,trusted-touch-io-sizes",
-			vm_info->iomem_sizes, vm_info->iomem_list_size);
-	if (rc) {
-		pr_err("Failed to read trusted touch io sizes:%d\n", rc);
-		goto io_sizes_error;
-	}
-	return rc;
-
-io_sizes_error:
-	kfree(vm_info->iomem_sizes);
-io_bases_error:
-	kfree(vm_info->iomem_bases);
-vm_error:
-	kfree(vm_info);
-error:
-	return rc;
-}
-
-static void fts_destroy_vm_info(struct fts_ts_info *info)
-{
-	kfree(info->vm_info->iomem_sizes);
-	kfree(info->vm_info->iomem_bases);
-	kfree(info->vm_info);
-}
-
-static void fts_vm_deinit(struct fts_ts_info *info)
-{
-	if (info->vm_info->mem_cookie)
-		hh_mem_notifier_unregister(info->vm_info->mem_cookie);
-	fts_destroy_vm_info(info);
-}
-
-#ifdef CONFIG_ARCH_QTI_VM
-static int fts_vm_mem_release(struct fts_ts_info *info);
-static void fts_trusted_touch_vm_mode_disable(struct fts_ts_info *info);
-
-static int fts_sgl_cmp(const void *a, const void *b)
-{
-	struct hh_sgl_entry *left = (struct hh_sgl_entry *)a;
-	struct hh_sgl_entry *right = (struct hh_sgl_entry *)b;
-
-	return (left->ipa_base - right->ipa_base);
-}
-
-static int fts_vm_compare_sgl_desc(struct hh_sgl_desc *expected,
-		struct hh_sgl_desc *received)
-{
-	int idx;
-
-	if (expected->n_sgl_entries != received->n_sgl_entries)
-		return -E2BIG;
-	sort(received->sgl_entries, received->n_sgl_entries,
-			sizeof(received->sgl_entries[0]), fts_sgl_cmp, NULL);
-	sort(expected->sgl_entries, expected->n_sgl_entries,
-			sizeof(expected->sgl_entries[0]), fts_sgl_cmp, NULL);
-
-	for (idx = 0; idx < expected->n_sgl_entries; idx++) {
-		struct hh_sgl_entry *left = &expected->sgl_entries[idx];
-		struct hh_sgl_entry *right = &received->sgl_entries[idx];
-
-		if ((left->ipa_base != right->ipa_base) ||
-				(left->size != right->size)) {
-			pr_err("sgl mismatch: left_base:%d right base:%d left size:%d right size:%d\n",
-					left->ipa_base, right->ipa_base,
-					left->size, right->size);
-			return -EINVAL;
-		}
-	}
-	return 0;
-}
-
-static int fts_vm_handle_vm_hardware(struct fts_ts_info *info)
-{
-	int rc = 0;
-
-	if (atomic_read(&info->delayed_vm_probe_pending)) {
-		rc = fts_probe_delayed(info);
-		if (rc) {
-			pr_err(" Delayed probe failure on VM!\n");
-			return rc;
-		}
-		atomic_set(&info->delayed_vm_probe_pending, 0);
-		return rc;
-	}
-
-	queue_delayed_work(info->fwu_workqueue, &info->fwu_work,
-			msecs_to_jiffies(EXP_FN_WORK_DELAY_MS));
-	fts_interrupt_enable(info);
-	return rc;
-}
-
-static void fts_vm_irq_on_lend_callback(void *data,
-					unsigned long notif_type,
-					enum hh_irq_label label)
-{
-	struct fts_ts_info *info = data;
-	struct irq_data *irq_data;
-	int irq = 0;
-	int const resource_timeout = msecs_to_jiffies(2000);
-	int rc = 0;
-
-	irq = hh_irq_accept(info->vm_info->irq_label, -1, IRQ_TYPE_LEVEL_HIGH);
-	if (irq < 0) {
-		pr_err("failed to accept irq\n");
-		goto irq_fail;
-	}
-	atomic_set(&info->vm_info->tvm_owns_irq, 1);
-	irq_data = irq_get_irq_data(irq);
-	if (!irq_data) {
-		pr_err("Invalid irq data for trusted touch\n");
-		goto irq_fail;
-	}
-	if (!irq_data->hwirq) {
-		pr_err("Invalid irq in irq data\n");
-		goto irq_fail;
-	}
-	if (irq_data->hwirq != info->vm_info->hw_irq) {
-		pr_err("Invalid irq lent\n");
-		goto irq_fail;
-	}
-
-	pr_debug("irq:returned from accept:%d\n", irq);
-	info->client->irq = irq;
-	if (!wait_for_completion_timeout(&info->resource_checkpoint,
-				resource_timeout)) {
-		pr_err("Resources not acquired in TVM\n");
-		goto irq_fail;
-	}
-
-	rc = fts_vm_handle_vm_hardware(info);
-	if (rc) {
-		pr_err(" Delayed probe failure on VM!\n");
-		goto irq_fail;
-	}
-
-	atomic_set(&info->trusted_touch_enabled, 1);
-	return;
-irq_fail:
-	fts_trusted_touch_vm_mode_disable(info);
-}
-
-static void fts_vm_mem_on_lend_handler(enum hh_mem_notifier_tag tag,
-		unsigned long notif_type, void *entry_data, void *notif_msg)
-{
-	struct hh_rm_notif_mem_shared_payload *payload;
-	struct hh_sgl_desc *sgl_desc, *expected_sgl_desc;
-	struct hh_acl_desc *acl_desc;
-	struct trusted_touch_vm_info *vm_info;
-	struct fts_ts_info *info;
-	int rc = 0;
-
-	if (notif_type != HH_RM_NOTIF_MEM_SHARED ||
-			tag != HH_MEM_NOTIFIER_TAG_TOUCH) {
-		pr_err("Invalid command passed from rm\n");
-		return;
-	}
-
-	if (!entry_data || !notif_msg) {
-		pr_err("Invalid entry data passed from rm\n");
-		return;
-	}
-
-	info = (struct fts_ts_info *)entry_data;
-	vm_info = info->vm_info;
-	if (!vm_info) {
-		pr_err("Invalid vm_info\n");
-		return;
-	}
-
-	payload = (struct hh_rm_notif_mem_shared_payload  *)notif_msg;
-	if (payload->trans_type != HH_RM_TRANS_TYPE_LEND ||
-			payload->label != TRUSTED_TOUCH_MEM_LABEL) {
-		pr_err("Invalid label or transaction type\n");
-		goto onlend_fail;
-	}
-
-	acl_desc = fts_vm_get_acl(HH_TRUSTED_VM);
-	if (IS_ERR(acl_desc)) {
-		pr_err("failed to populated acl data:rc=%d\n",
-				PTR_ERR(acl_desc));
-		goto onlend_fail;
-	}
-
-	sgl_desc = hh_rm_mem_accept(payload->mem_handle, HH_RM_MEM_TYPE_IO,
-			HH_RM_TRANS_TYPE_LEND,
-			HH_RM_MEM_ACCEPT_VALIDATE_ACL_ATTRS |
-			HH_RM_MEM_ACCEPT_VALIDATE_LABEL |
-			HH_RM_MEM_ACCEPT_DONE,  payload->label, acl_desc,
-			NULL, NULL, 0);
-	if (IS_ERR_OR_NULL(sgl_desc)) {
-		pr_err("failed to do mem accept :rc=%d\n",
-				PTR_ERR(sgl_desc));
-		goto acl_fail;
-	}
-	atomic_set(&vm_info->tvm_owns_iomem, 1);
-
-	/* Initiate i2c session on tvm */
-	rc = pm_runtime_get_sync(info->client->adapter->dev.parent);
-	if (rc < 0) {
-		pr_err("failed to get sync rc:%d\n", rc);
-		(void)fts_vm_mem_release(info);
-		atomic_set(&info->vm_info->tvm_owns_iomem, 0);
-		goto acl_fail;
-	}
-	complete(&info->resource_checkpoint);
-
-	expected_sgl_desc = fts_vm_get_sgl(vm_info);
-	if (fts_vm_compare_sgl_desc(expected_sgl_desc, sgl_desc)) {
-		pr_err("IO sg list does not match\n");
-		goto sgl_cmp_fail;
-	}
-
-	vm_info->vm_mem_handle = payload->mem_handle;
-	kfree(expected_sgl_desc);
-	kfree(acl_desc);
-	return;
-
-sgl_cmp_fail:
-	kfree(expected_sgl_desc);
-acl_fail:
-	kfree(acl_desc);
-onlend_fail:
-	fts_trusted_touch_vm_mode_disable(info);
-}
-
-static int fts_vm_mem_release(struct fts_ts_info *info)
-{
-	int rc = 0;
-
-	rc = hh_rm_mem_release(info->vm_info->vm_mem_handle, 0);
-	if (rc)
-		pr_err("VM mem release failed: rc=%d\n", rc);
-
-	rc = hh_rm_mem_notify(info->vm_info->vm_mem_handle,
-				HH_RM_MEM_NOTIFY_OWNER_RELEASED,
-				HH_MEM_NOTIFIER_TAG_TOUCH, 0);
-	if (rc)
-		pr_err("Failed to notify mem release to PVM: rc=%d\n");
-
-	info->vm_info->vm_mem_handle = 0;
-	return rc;
-}
-
-static void fts_trusted_touch_vm_mode_disable(struct fts_ts_info *info)
-{
-	int rc = 0;
-
-
-	if (atomic_read(&info->vm_info->tvm_owns_iomem) &&
-			atomic_read(&info->vm_info->tvm_owns_irq))
-		fts_interrupt_disable(info);
-
-	if (atomic_read(&info->vm_info->tvm_owns_iomem)) {
-		flushFIFO();
-		release_all_touches(info);
-		rc = fts_vm_mem_release(info);
-		if (rc)
-			pr_err("Failed to release mem rc:%d\n", rc);
-		else
-			atomic_set(&info->vm_info->tvm_owns_iomem, 0);
-		pm_runtime_put_sync(info->client->adapter->dev.parent);
-	}
-
-	if (atomic_read(&info->vm_info->tvm_owns_irq)) {
-		rc = hh_irq_release(info->vm_info->irq_label);
-		if (rc)
-			pr_err("Failed to release irq rc:%d\n", rc);
-		else
-			atomic_set(&info->vm_info->tvm_owns_irq, 0);
-
-		rc = hh_irq_release_notify(info->vm_info->irq_label);
-		if (rc)
-			pr_err("Failed to notify release irq rc:%d\n", rc);
-	}
-	atomic_set(&info->trusted_touch_enabled, 0);
-	reinit_completion(&info->resource_checkpoint);
-	pr_debug("trusted touch disabled\n");
-}
-
-static int fts_handle_trusted_touch_tvm(struct fts_ts_info *info, int value)
-{
-	int err = 0;
-
-	switch (value) {
-	case 0:
-		if (atomic_read(&info->trusted_touch_enabled) == 0) {
-			pr_err("Trusted touch is already disabled\n");
-			break;
-		}
-		if (atomic_read(&info->trusted_touch_mode) ==
-				TRUSTED_TOUCH_VM_MODE) {
-			fts_trusted_touch_vm_mode_disable(info);
-		} else {
-			pr_err("Unsupported trusted touch mode\n");
-		}
-		break;
-
-	case 1:
-		if (atomic_read(&info->trusted_touch_enabled)) {
-			pr_err("Trusted touch usecase underway\n");
-			err = -EBUSY;
-			break;
-		}
-		if (atomic_read(&info->trusted_touch_mode) ==
-				TRUSTED_TOUCH_VM_MODE) {
-			pr_err("Cannot turnon trusted touch(vm mode) in VM\n");
-		} else {
-			pr_err("Unsupported trusted touch mode\n");
-		}
-		break;
-
-	default:
-		dev_err(&info->client->dev, "unsupported value: %lu\n", value);
-		err = -EINVAL;
-		break;
-	}
-
-	return err;
-}
-
-#else
-
-static int fts_clk_prepare_enable(struct fts_ts_info *info)
-{
-	int ret;
-
-	ret = clk_prepare_enable(info->iface_clk);
-	if (ret) {
-		dev_err(&info->client->dev,
-			"error on clk_prepare_enable(iface_clk):%d\n", ret);
-		return ret;
-	}
-
-	ret = clk_prepare_enable(info->core_clk);
-	if (ret) {
-		clk_disable_unprepare(info->iface_clk);
-		dev_err(&info->client->dev,
-			"error clk_prepare_enable(core_clk):%d\n", ret);
-	}
-	return ret;
-}
-
-static void fts_clk_disable_unprepare(struct fts_ts_info *info)
-{
-	clk_disable_unprepare(info->core_clk);
-	clk_disable_unprepare(info->iface_clk);
-}
-
-static int fts_bus_get(struct fts_ts_info *info)
-{
-	int rc = 0;
-
-	mutex_lock(&info->fts_clk_io_ctrl_mutex);
-	rc = pm_runtime_get_sync(info->client->adapter->dev.parent);
-	if (rc >= 0 &&  info->core_clk != NULL && info->iface_clk != NULL) {
-		rc = fts_clk_prepare_enable(info);
-		if (rc)
-			pm_runtime_put_sync(info->client->adapter->dev.parent);
-	}
-	mutex_unlock(&info->fts_clk_io_ctrl_mutex);
-	return rc;
-}
-
-static void fts_bus_put(struct fts_ts_info *info)
-{
-	mutex_lock(&info->fts_clk_io_ctrl_mutex);
-	if (info->core_clk != NULL && info->iface_clk != NULL)
-		fts_clk_disable_unprepare(info);
-	pm_runtime_put_sync(info->client->adapter->dev.parent);
-	mutex_unlock(&info->fts_clk_io_ctrl_mutex);
-}
-
-static struct hh_notify_vmid_desc *fts_vm_get_vmid(hh_vmid_t vmid)
-{
-	struct hh_notify_vmid_desc *vmid_desc;
-
-	vmid_desc = kzalloc(offsetof(struct hh_notify_vmid_desc,
-				vmid_entries[1]), GFP_KERNEL);
-	if (!vmid_desc)
-		return ERR_PTR(ENOMEM);
-
-	vmid_desc->n_vmid_entries = 1;
-	vmid_desc->vmid_entries[0].vmid = vmid;
-	return vmid_desc;
-}
-
-static void fts_trusted_touch_complete(struct fts_ts_info *info)
-{
-	if (atomic_read(&info->vm_info->pvm_owns_iomem) &&
-			atomic_read(&info->vm_info->pvm_owns_irq)) {
-		fts_interrupt_enable(info);
-		fts_bus_put(info);
-		complete(&info->trusted_touch_powerdown);
-		atomic_set(&info->trusted_touch_enabled, 0);
-		pr_debug("reenabled interrupts on PVM\n");
-	} else {
-		pr_err("PVM does not own irq and IOMEM\n");
-	}
-}
-
-static void fts_vm_irq_on_release_callback(void *data,
-					unsigned long notif_type,
-					enum hh_irq_label label)
-{
-	struct fts_ts_info *info = data;
-	int rc = 0;
-
-	rc = hh_irq_reclaim(info->vm_info->irq_label);
-	if (rc)
-		pr_err("failed to reclaim irq on pvm rc:%d\n", rc);
-	else
-		atomic_set(&info->vm_info->pvm_owns_irq, 1);
-}
-
-static void fts_vm_mem_on_release_handler(enum hh_mem_notifier_tag tag,
-		unsigned long notif_type, void *entry_data, void *notif_msg)
-{
-	struct hh_rm_notif_mem_released_payload *payload;
-	struct trusted_touch_vm_info *vm_info;
-	struct fts_ts_info *info;
-	int rc = 0;
-
-	if (notif_type != HH_RM_NOTIF_MEM_RELEASED ||
-			tag != HH_MEM_NOTIFIER_TAG_TOUCH) {
-		pr_err(" Invalid tag or command passed\n");
-		return;
-	}
-
-	if (!entry_data || !notif_msg) {
-		pr_err(" Invalid data or notification message\n");
-		return;
-	}
-
-	payload = (struct hh_rm_notif_mem_released_payload  *)notif_msg;
-	info = (struct fts_ts_info *)entry_data;
-	vm_info = info->vm_info;
-	if (!vm_info) {
-		pr_err(" Invalid vm_info\n");
-		return;
-	}
-
-	if (payload->mem_handle != vm_info->vm_mem_handle) {
-		pr_err("Invalid mem handle detected\n");
-		return;
-	}
-
-	rc = hh_rm_mem_reclaim(payload->mem_handle, 0);
-	if (rc) {
-		pr_err("Trusted touch VM mem release failed rc:%d\n", rc);
-		return;
-	}
-	atomic_set(&vm_info->pvm_owns_iomem, 1);
-	vm_info->vm_mem_handle = 0;
-}
-
-static int fts_vm_mem_lend(struct fts_ts_info *info)
-{
-	struct hh_acl_desc *acl_desc;
-	struct hh_sgl_desc *sgl_desc;
-	struct hh_notify_vmid_desc *vmid_desc;
-	hh_memparcel_handle_t mem_handle;
-	hh_vmid_t trusted_vmid;
-	int rc = 0;
-
-	acl_desc = fts_vm_get_acl(HH_TRUSTED_VM);
-	if (IS_ERR(acl_desc)) {
-		pr_err("Failed to get acl of IO memories for Trusted touch\n");
-		PTR_ERR(acl_desc);
-		return -EINVAL;
-	}
-
-	sgl_desc = fts_vm_get_sgl(info->vm_info);
-	if (IS_ERR(sgl_desc)) {
-		pr_err("Failed to get sgl of IO memories for Trusted touch\n");
-		PTR_ERR(sgl_desc);
-		rc = -EINVAL;
-		goto sgl_error;
-	}
-
-	rc = hh_rm_mem_lend(HH_RM_MEM_TYPE_IO, 0, TRUSTED_TOUCH_MEM_LABEL,
-			acl_desc, sgl_desc, NULL, &mem_handle);
-	if (rc) {
-		pr_err("Failed to lend IO memories for Trusted touch rc:%d\n",
-							rc);
-		goto error;
-	}
-
-	hh_rm_get_vmid(HH_TRUSTED_VM, &trusted_vmid);
-
-	vmid_desc = fts_vm_get_vmid(trusted_vmid);
-
-	rc = hh_rm_mem_notify(mem_handle, HH_RM_MEM_NOTIFY_RECIPIENT_SHARED,
-			HH_MEM_NOTIFIER_TAG_TOUCH, vmid_desc);
-	if (rc) {
-		pr_err("Failed to notify mem lend to hypervisor rc:%d\n", rc);
-		goto vmid_error;
-	}
-
-	info->vm_info->vm_mem_handle = mem_handle;
-vmid_error:
-	kfree(vmid_desc);
-error:
-	kfree(sgl_desc);
-sgl_error:
-	kfree(acl_desc);
-
-	return rc;
-}
-
-static int fts_trusted_touch_vm_mode_enable(struct fts_ts_info *info)
-{
-	int rc = 0;
-	struct trusted_touch_vm_info *vm_info = info->vm_info;
-
-	/* i2c session start and resource acquire */
-	if (fts_bus_get(info) < 0) {
-		dev_err(&info->client->dev, "fts_bus_get failed\n");
-		rc = -EIO;
-		return rc;
-	}
-
-	/* flush pending interurpts from FIFO */
-	fts_interrupt_disable(info);
-	flushFIFO();
-	release_all_touches(info);
-
-	rc = fts_vm_mem_lend(info);
-	if (rc) {
-		pr_err("Failed to lend memory\n");
-		return -EINVAL;
-	}
-	atomic_set(&vm_info->pvm_owns_iomem, 0);
-
-	rc = hh_irq_lend_v2(vm_info->irq_label, vm_info->vm_name,
-		info->client->irq, &fts_vm_irq_on_release_callback, info);
-	if (rc) {
-		pr_err("Failed to lend irq\n");
-		return -EINVAL;
-	}
-	atomic_set(&vm_info->pvm_owns_irq, 0);
-
-	rc = hh_irq_lend_notify(vm_info->irq_label);
-	if (rc) {
-		pr_err("Failed to notify irq\n");
-		return -EINVAL;
-	}
-
-	reinit_completion(&info->trusted_touch_powerdown);
-	atomic_set(&info->trusted_touch_enabled, 1);
-	pr_debug("trusted touch enabled\n");
-	return rc;
-}
-
-static int fts_handle_trusted_touch_pvm(struct fts_ts_info *info, int value)
-{
-	int err = 0;
-
-	switch (value) {
-	case 0:
-		if (atomic_read(&info->trusted_touch_enabled) == 0) {
-			pr_err("Trusted touch is already disabled\n");
-			break;
-		}
-		if (atomic_read(&info->trusted_touch_mode) ==
-				TRUSTED_TOUCH_VM_MODE) {
-			fts_trusted_touch_complete(info);
-		} else {
-			pr_err("Unsupported trusted touch mode\n");
-		}
-		break;
-
-	case 1:
-		if (atomic_read(&info->trusted_touch_enabled)) {
-			pr_err("Trusted touch usecase underway\n");
-			err = -EBUSY;
-			break;
-		}
-		if (atomic_read(&info->trusted_touch_mode) ==
-				TRUSTED_TOUCH_VM_MODE) {
-			err = fts_trusted_touch_vm_mode_enable(info);
-		} else {
-			pr_err("Unsupported trusted touch mode\n");
-		}
-		break;
-
-	default:
-		dev_err(&info->client->dev, "unsupported value: %lu\n", value);
-		err = -EINVAL;
-		break;
-	}
-	return err;
-}
-#endif
-
-static int fts_vm_init(struct fts_ts_info *info)
-{
-	int rc = 0;
-	struct trusted_touch_vm_info *vm_info;
-	void *mem_cookie;
-
-	rc = fts_populate_vm_info(info);
-	if (rc) {
-		pr_err("Cannot setup vm pipeline\n");
-		rc = -EINVAL;
-		goto fail;
-	}
-
-	vm_info = info->vm_info;
-#ifdef CONFIG_ARCH_QTI_VM
-	mem_cookie = hh_mem_notifier_register(HH_MEM_NOTIFIER_TAG_TOUCH,
-			fts_vm_mem_on_lend_handler, info);
-	if (!mem_cookie) {
-		pr_err("Failed to register on lend mem notifier\n");
-		rc = -EINVAL;
-		goto init_fail;
-	}
-	vm_info->mem_cookie = mem_cookie;
-	rc = hh_irq_wait_for_lend_v2(vm_info->irq_label, HH_PRIMARY_VM,
-			&fts_vm_irq_on_lend_callback, info);
-	atomic_set(&vm_info->tvm_owns_irq, 0);
-	atomic_set(&vm_info->tvm_owns_iomem, 0);
-	init_completion(&info->resource_checkpoint);
-#else
-	mem_cookie = hh_mem_notifier_register(HH_MEM_NOTIFIER_TAG_TOUCH,
-			fts_vm_mem_on_release_handler, info);
-	if (!mem_cookie) {
-		pr_err("Failed to register on release mem notifier\n");
-		rc = -EINVAL;
-		goto init_fail;
-	}
-	vm_info->mem_cookie = mem_cookie;
-	atomic_set(&vm_info->pvm_owns_irq, 1);
-	atomic_set(&vm_info->pvm_owns_iomem, 1);
-#endif
-	return rc;
-init_fail:
-	fts_vm_deinit(info);
-fail:
-	return rc;
-}
-
-static void fts_dt_parse_trusted_touch_info(struct fts_ts_info *info)
-{
-	struct device_node *np = info->client->dev.of_node;
-	int rc = 0;
-	const char *selection;
-	const char *environment;
-
-	rc = of_property_read_string(np, "st,trusted-touch-mode",
-								&selection);
-	if (rc) {
-		dev_warn(&info->client->dev,
-			"%s: No trusted touch mode selection made\n", __func__);
-	}
-
-	if (!strcmp(selection, "vm_mode")) {
-		atomic_set(&info->trusted_touch_mode, TRUSTED_TOUCH_VM_MODE);
-		pr_err("Selected trusted touch mode to VM mode\n");
-	} else {
-		atomic_set(&info->trusted_touch_mode, TRUSTED_TOUCH_MODE_NONE);
-		pr_err("Invalid trusted_touch mode\n");
-	}
-
-	rc = of_property_read_string(np, "st,touch-environment",
-								&environment);
-	if (rc) {
-		dev_warn(&info->client->dev,
-			"%s: No trusted touch mode environment\n", __func__);
-	}
-	info->touch_environment = environment;
-	pr_err("Trusted touch environment:%s\n",
-			info->touch_environment);
-}
-
-static void fts_trusted_touch_init(struct fts_ts_info *info)
-{
-	int rc = 0;
-
-	atomic_set(&info->trusted_touch_initialized, 0);
-	init_completion(&info->trusted_touch_powerdown);
-	fts_dt_parse_trusted_touch_info(info);
-
-	/* Get clocks */
-		info->core_clk = devm_clk_get(info->client->dev.parent,
-							"m-ahb");
-		if (IS_ERR(info->core_clk)) {
-			info->core_clk = NULL;
-			dev_warn(&info->client->dev,
-				"%s: core_clk is not defined\n", __func__);
-		}
-
-		info->iface_clk = devm_clk_get(info->client->dev.parent,
-							"se-clk");
-		if (IS_ERR(info->iface_clk)) {
-			info->iface_clk = NULL;
-			dev_warn(&info->client->dev,
-				"%s: iface_clk is not defined\n", __func__);
-		}
-	if (atomic_read(&info->trusted_touch_mode) == TRUSTED_TOUCH_VM_MODE) {
-		rc = fts_vm_init(info);
-		if (rc)
-			pr_err("Failed to init VM\n");
-	}
-	atomic_set(&info->trusted_touch_initialized, 1);
-}
-
-static ssize_t fts_trusted_touch_enable_show(struct device *dev,
-				struct device_attribute *attr, char *buf)
-{
-	struct i2c_client *client = to_i2c_client(dev);
-	struct fts_ts_info *info;
-
-	if (!client)
-		return scnprintf(buf, PAGE_SIZE, "client is null\n");
-
-	info = i2c_get_clientdata(client);
-	if (!info) {
-		logError(0, "info is null\n");
-		return scnprintf(buf, PAGE_SIZE, "info is null\n");
-	}
-
-	return scnprintf(buf, PAGE_SIZE, "%d",
-			atomic_read(&info->trusted_touch_enabled));
-}
-
-static ssize_t fts_trusted_touch_enable_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
-{
-	struct i2c_client *client = to_i2c_client(dev);
-	struct fts_ts_info *info;
-	unsigned long value;
-	int err = 0;
-
-	if (!client)
-		return -EIO;
-	info = i2c_get_clientdata(client);
-	if (!info) {
-		logError(0, "info is null\n");
-		return -EIO;
-	}
-	if (count > 2)
-		return -EINVAL;
-	err = kstrtoul(buf, 10, &value);
-	if (err != 0)
-		return err;
-
-	if (!atomic_read(&info->trusted_touch_initialized))
-		return -EIO;
-
-#ifdef CONFIG_ARCH_QTI_VM
-	err = fts_handle_trusted_touch_tvm(info, value);
-	if (err) {
-		pr_err("Failed to handle trusted touch in tvm\n");
-		return -EINVAL;
-	}
-#else
-	err = fts_handle_trusted_touch_pvm(info, value);
-	if (err) {
-		pr_err("Failed to handle trusted touch in pvm\n");
-		return -EINVAL;
-	}
-#endif
-	err = count;
-	return err;
-}
-
 #endif
 
 //struct chipInfo ftsInfo;
@@ -1012,12 +132,15 @@ static int fts_init_afterProbe(struct fts_ts_info *info);
 static int fts_mode_handler(struct fts_ts_info *info, int force);
 static int fts_command(struct fts_ts_info *info, unsigned char cmd);
 static int fts_chip_initialization(struct fts_ts_info *info);
+static int fts_enable_reg(struct fts_ts_info *info, bool enable);
 
-active_tp_setup(st);
+#if !defined(CONFIG_FB_MSM)
+static struct drm_panel *active_panel;
+#endif
 
 void touch_callback(unsigned int status)
 {
-    /* Empty */
+	/* Empty */
 }
 
 unsigned int le_to_uint(const unsigned char *ptr)
@@ -1089,7 +212,7 @@ static ssize_t fts_fwupdate_store(struct device *dev,
 	}
 
 	fwD.data = NULL;
-	ret = getFWdata(PATH_FILE_FW, &orig_data, &orig_size, 0);
+	ret = getFWdata_nocheck(PATH_FILE_FW, &orig_data, &orig_size, 0);
 	if (ret < OK) {
 		logError(1, "%s %s: impossible retrieve FW... ERROR %08X\n",
 			tag, __func__, ERROR_MEMH_READ);
@@ -1106,7 +229,7 @@ static ssize_t fts_fwupdate_store(struct device *dev,
 	}
 
 	logError(0, "%s Starting flashing procedure...\n", tag);
-	ret = flash_burn(fwD, mode, !mode);
+	ret = flash_burn(&fwD, mode, !mode);
 
 	if (ret < OK && ret != (ERROR_FW_NO_UPDATE | ERROR_FLASH_BURN_FAILED))
 		logError(0, "%s flashProcedure: ERROR %02X\n",
@@ -1134,13 +257,12 @@ static ssize_t fts_fwupdate_show(struct device *dev,
 	return snprintf(buf, PAGE_SIZE, "AA%08XBB\n", info->fwupdate_stat);
 }
 
-
 /****UTILITIES (current fw_ver/conf_id, active mode, file fw_ver/conf_id)****/
 /**
  * cat appid show on the terminal fw_version.config_id of
  * the FW running in the IC
  */
-static ssize_t fts_sysfs_config_id_show(struct device *dev,
+static ssize_t fts_appid_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
 	int error;
@@ -1165,7 +287,6 @@ static ssize_t fts_mode_active_show(struct device *dev,
 	//return sprintf(buf, "AA%08XBB\n", info->mode);
 	return snprintf(buf, PAGE_SIZE, "AA%08XBB\n", info->mode);
 }
-
 
 /**
  * cat fw_file_test show on the terminal fw_version and config_id of the FW
@@ -1193,7 +314,6 @@ static ssize_t fts_fw_test_show(struct device *dev,
 	return 0;
 }
 
-
 /**
  * cat lockdown_info to show the lockdown info on the terminal
  * (example output in the terminal = "AA00000000X1X2..X10BB" )
@@ -1211,10 +331,9 @@ static ssize_t fts_lockdown_info_show(struct device *dev,
 	if (ret < OK)
 		goto END;
 
-	ret = lockDownInfo(data);
+	ret = lockDownInfo((u8 *)data, LOCKDOWN_CODE_SIZE);
 	if (ret < OK)
 		goto END;
-
 
 END:
 	ret |= fts_enableInterrupt();
@@ -1260,14 +379,13 @@ static ssize_t fts_strength_frame_store(struct device *dev,
 	/*struct i2c_client *client = to_i2c_client(dev); */
 	/*struct fts_ts_info *info = i2c_get_clientdata(client); */
 
-	if (sscanf(p, "%d ", &typeOfComand[0]) != 1)
+	if (sscanf(p, "%x ", &typeOfComand[0]) != 1)
 		return -EINVAL;
 
 	logError(1, "%s %s: Type of Strength Frame selected: %d\n", tag,
 		__func__, typeOfComand[0]);
 	return count;
 }
-
 
 static ssize_t fts_strength_frame_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
@@ -1614,7 +732,6 @@ static ssize_t fts_feature_enable_show(struct device *dev,
 			tag, __func__, feature_feasibility);
 	}
 
-
 	all_strbuff = kmalloc(size, GFP_KERNEL);
 	if (all_strbuff != NULL) {
 		memset(all_strbuff, 0, size);
@@ -1688,7 +805,6 @@ static ssize_t fts_edge_rej_show(struct device *dev,
 	return count;
 }
 
-
 static ssize_t fts_edge_rej_store(struct device *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
 {
@@ -1697,7 +813,6 @@ static ssize_t fts_edge_rej_store(struct device *dev,
 	int res;
 	struct i2c_client *client = to_i2c_client(dev);
 	struct fts_ts_info *info = i2c_get_clientdata(client);
-
 
 	/**
 	 * in case of a different elaboration of the input,
@@ -1786,7 +901,6 @@ static ssize_t fts_corner_rej_show(struct device *dev,
 
 	return count;
 }
-
 
 static ssize_t fts_corner_rej_store(struct device *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
@@ -1894,7 +1008,6 @@ static ssize_t fts_edge_palm_rej_show(struct device *dev,
 	return count;
 }
 
-
 static ssize_t fts_edge_palm_rej_store(struct device *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
 {
@@ -1992,7 +1105,6 @@ static ssize_t fts_charger_mode_show(struct device *dev,
 
 	return count;
 }
-
 
 static ssize_t fts_charger_mode_store(struct device *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
@@ -2095,7 +1207,6 @@ static ssize_t fts_glove_mode_show(struct device *dev,
 	return count;
 }
 
-
 static ssize_t fts_glove_mode_store(struct device *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
 {
@@ -2194,7 +1305,6 @@ static ssize_t fts_vr_mode_show(struct device *dev,
 	return count;
 }
 
-
 static ssize_t fts_vr_mode_store(struct device *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
 {
@@ -2203,7 +1313,6 @@ static ssize_t fts_vr_mode_store(struct device *dev,
 	int res;
 	struct i2c_client *client = to_i2c_client(dev);
 	struct fts_ts_info *info = i2c_get_clientdata(client);
-
 
 	/**
 	 * in case of a different elaboration of the input,
@@ -2296,7 +1405,6 @@ static ssize_t fts_cover_mode_show(struct device *dev,
 
 	return count;
 }
-
 
 static ssize_t fts_cover_mode_store(struct device *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
@@ -2396,7 +1504,6 @@ static ssize_t fts_stylus_mode_show(struct device *dev,
 	return count;
 }
 
-
 static ssize_t fts_stylus_mode_store(struct device *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
 {
@@ -2405,7 +1512,6 @@ static ssize_t fts_stylus_mode_store(struct device *dev,
 	int res;
 	struct i2c_client *client = to_i2c_client(dev);
 	struct fts_ts_info *info = i2c_get_clientdata(client);
-
 
 	/**
 	 * in case of a different elaboration of the input,
@@ -2440,7 +1546,6 @@ static ssize_t fts_stylus_mode_store(struct device *dev,
 				tag, __func__, res);
 		}
 	}
-
 
 	return count;
 }
@@ -2493,7 +1598,7 @@ static ssize_t fts_gesture_mask_show(struct device *dev,
 	if (mask[0] == 0) {
 		res = ERROR_OP_NOT_ALLOW;
 		logError(1, "%s %s:Call before echo enable/disable xx xx >",
-			tag), __func__;
+			tag, __func__);
 		logError(1, "%s %s: gesture_mask with a correct number of ",
 			tag, __func__);
 		logError(1, "parameters! ERROR %08X\n", res);
@@ -2635,7 +1740,6 @@ static ssize_t fts_gesture_mask_show(struct device *dev,
 	return count;
 }
 
-
 static ssize_t fts_gesture_mask_store(struct device *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
 {
@@ -2725,7 +1829,7 @@ static ssize_t fts_gesture_mask_store(struct device *dev,
  * add_custom_gesture; cat add_custom_gesture
  * perform in one command both actions stated before
  */
-static ssize_t fts_custom_gesture_result_show(struct device *dev,
+static ssize_t fts_add_custom_gesture_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
 	char buff[CMD_STR_LEN] = {0};
@@ -2759,7 +1863,6 @@ static ssize_t fts_custom_gesture_result_show(struct device *dev,
 
 	return count;
 }
-
 
 static ssize_t fts_add_custom_gesture_store(struct device *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
@@ -2849,6 +1952,41 @@ static ssize_t fts_add_custom_gesture_store(struct device *dev,
  * between the custom IDs defined in ftsGesture.h);
  * the same gesture is disabled automatically
  */
+static ssize_t fts_remove_custom_gesture_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	char buff[CMD_STR_LEN] = {0};
+	int size = 6 * 2;
+	u8 *all_strbuff = NULL;
+	int count = 0;
+
+	logError(0, "%s %s:Last Operation Result = %08X\n",
+		tag, __func__, custom_gesture_res);
+
+	all_strbuff = kmalloc(size, GFP_KERNEL);
+	if (all_strbuff != NULL) {
+		memset(all_strbuff, 0, size);
+
+		snprintf(buff, sizeof(buff), "%02X", 0xAA);
+		strlcat(all_strbuff, buff, size);
+
+		snprintf(buff, sizeof(buff), "%08X", custom_gesture_res);
+		strlcat(all_strbuff, buff, size);
+
+		snprintf(buff, sizeof(buff), "%02X", 0xBB);
+		strlcat(all_strbuff, buff, size);
+
+		count = snprintf(buf, TSP_BUF_SIZE, "%s\n", all_strbuff);
+		kfree(all_strbuff);
+	} else {
+		logError(1,
+			"%s %s:Unable to allocate all_strbuff! ERROR %08X\n",
+			tag, __func__, ERROR_ALLOC);
+	}
+
+	return count;
+}
+
 static ssize_t fts_remove_custom_gesture_store(struct device *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
 {
@@ -2998,12 +2136,16 @@ static ssize_t fts_gesture_coordinates_show(struct device *dev,
 
 	return count;
 }
+
+static ssize_t fts_gesture_coordinates_store(struct device *dev,
+	struct device_attribute *attr, const char *buf, size_t count)
+{
+	return 0;
+}
 #endif
 
-
-
 /***************** PRODUCTION TEST ****************/
-static ssize_t stm_fts_cmd_store(struct device *dev,
+static ssize_t fts_stm_cmd_store(struct device *dev,
 	struct device_attribute *attr, const char *buf, size_t count)
 {
 	int n;
@@ -3027,7 +2169,7 @@ static ssize_t stm_fts_cmd_store(struct device *dev,
 	return count;
 }
 
-static ssize_t stm_fts_cmd_show(struct device *dev,
+static ssize_t fts_stm_cmd_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
 	char buff[CMD_STR_LEN] = {0};
@@ -3038,10 +2180,10 @@ static ssize_t stm_fts_cmd_show(struct device *dev,
 	struct i2c_client *client = to_i2c_client(dev);
 	struct fts_ts_info *info = i2c_get_clientdata(client);
 
-	struct MutualSenseData compData;
-	struct SelfSenseData comData;
-	struct MutualSenseFrame frameMS;
-	struct SelfSenseFrame frameSS;
+	struct MutualSenseData compData = {0};
+	struct SelfSenseData comData = {0};
+	struct MutualSenseFrame frameMS = {0};
+	struct SelfSenseFrame frameSS = {0};
 
 	/**
 	 * struct used for defining which test
@@ -3099,9 +2241,11 @@ static ssize_t stm_fts_cmd_show(struct device *dev,
 		}
 
 #if defined(CONFIG_FB_MSM)
-	res = fb_unregister_client(&info->notifier);
+		res = fb_unregister_client(&info->notifier);
 #else
-	res = msm_drm_unregister_client(&info->notifier);
+		if (active_panel)
+			res = drm_panel_notifier_unregister(active_panel,
+				&info->notifier);
 #endif
 		if (res < 0) {
 			logError(1, "%s ERROR: unregister notifier failed!\n",
@@ -3304,7 +2448,8 @@ static ssize_t stm_fts_cmd_show(struct device *dev,
 	if (fb_register_client(&info->notifier) < 0)
 		logError(1, "%s ERROR: register notifier failed!\n", tag);
 #else
-	if (msm_drm_register_client(&info->notifier) < 0)
+	if (active_panel &&
+		drm_panel_notifier_register(active_panel, &info->notifier) < 0)
 		logError(1, "%s ERROR: register notifier failed!\n", tag);
 #endif
 
@@ -3312,6 +2457,8 @@ END:
 	/*here start the reporting phase,*/
 	/* assembling the data to send in the file node */
 	all_strbuff = kmalloc(size, GFP_KERNEL);
+	if (!all_strbuff)
+		return 0;
 	memset(all_strbuff, 0, size);
 
 	snprintf(buff, sizeof(buff), "%02X", 0xAA);
@@ -3356,7 +2503,6 @@ END:
 					frameSS.force_data[j]);
 				strlcat(all_strbuff, buff, 4);
 			}
-
 
 			/* Copying self raw data Sense */
 			for (j = 0; j < frameSS.header.sense_node; j++) {
@@ -3469,123 +2615,106 @@ END:
 	return count;
 }
 
-static DEVICE_ATTR(fwupdate, 0664,
-			fts_fwupdate_show, fts_fwupdate_store);
-static DEVICE_ATTR(appid, 0444, fts_sysfs_config_id_show, NULL);
-static DEVICE_ATTR(mode_active, 0444, fts_mode_active_show, NULL);
-static DEVICE_ATTR(lockdown_info, 0444, fts_lockdown_info_show, NULL);
-static DEVICE_ATTR(strength_frame, 0664,
-			fts_strength_frame_show, fts_strength_frame_store);
-static DEVICE_ATTR(fw_file_test, 0444, fts_fw_test_show, NULL);
-static DEVICE_ATTR(stm_fts_cmd, 0664,
-		stm_fts_cmd_show, stm_fts_cmd_store);
+static DEVICE_ATTR_RW(fts_fwupdate);
+static DEVICE_ATTR_RO(fts_appid);
+static DEVICE_ATTR_RO(fts_mode_active);
+static DEVICE_ATTR_RO(fts_lockdown_info);
+static DEVICE_ATTR_RW(fts_strength_frame);
+static DEVICE_ATTR_RO(fts_fw_test);
+static DEVICE_ATTR_RW(fts_stm_cmd);
 #ifdef USE_ONE_FILE_NODE
-static DEVICE_ATTR(feature_enable, 0664,
-		fts_feature_enable_show, fts_feature_enable_store);
+static DEVICE_ATTR_RW(fts_feature_enable);
 #else
 
 #ifdef EDGE_REJ
-static DEVICE_ATTR(edge_rej, 0664,
-		fts_edge_rej_show, fts_edge_rej_store);
+static DEVICE_ATTR_RW(fts_edge_rej);
 #endif
 
 #ifdef CORNER_REJ
-static DEVICE_ATTR(corner_rej, 0664,
-		fts_corner_rej_show, fts_corner_rej_store);
+static DEVICE_ATTR_RW(fts_corner_rej);
 #endif
 
 #ifdef EDGE_PALM_REJ
-static DEVICE_ATTR(edge_palm_rej, 0664,
-		fts_edge_palm_rej_show, fts_edge_palm_rej_store);
+static DEVICE_ATTR_RW(fts_edge_palm_rej);
 #endif
 
 #ifdef CHARGER_MODE
-static DEVICE_ATTR(charger_mode, 0664,
-		fts_charger_mode_show, fts_charger_mode_store);
+static DEVICE_ATTR_RW(fts_charger_mode);
 #endif
 
 #ifdef GLOVE_MODE
-static DEVICE_ATTR(glove_mode, 0664,
-		fts_glove_mode_show, fts_glove_mode_store);
+static DEVICE_ATTR_RW(fts_glove_mode);
 #endif
 
 #ifdef VR_MODE
-static DEVICE_ATTR(vr_mode, 0664,
-		fts_vr_mode_show, fts_vr_mode_store);
+static DEVICE_ATTR_RW(fts_vr_mode);
 #endif
 
 #ifdef COVER_MODE
-static DEVICE_ATTR(cover_mode, 0664,
-		fts_cover_mode_show, fts_cover_mode_store);
+static DEVICE_ATTR_RW(fts_cover_mode);
 #endif
 
 #ifdef STYLUS_MODE
-static DEVICE_ATTR(stylus_mode, 0664,
-		fts_stylus_mode_show, fts_stylus_mode_store);
+static DEVICE_ATTR_RW(fts_stylus_mode);
 #endif
 
 #endif
 
 #ifdef PHONE_GESTURE
-static DEVICE_ATTR(gesture_mask, 0664,
-		fts_gesture_mask_show, fts_gesture_mask_store);
-static DEVICE_ATTR(gesture_coordinates, 0664,
-		fts_gesture_coordinates_show, NULL);
+static DEVICE_ATTR_RW(fts_gesture_mask);
+static DEVICE_ATTR_RW(fts_gesture_coordinates);
 #ifdef USE_CUSTOM_GESTURES
-static DEVICE_ATTR(add_custom_gesture, 0664,
-		fts_custom_gesture_result_show, fts_add_custom_gesture_store);
-static DEVICE_ATTR(remove_custom_gesture, 0664,
-		fts_custom_gesture_result_show,
-		fts_remove_custom_gesture_store);
+static DEVICE_ATTR_RW(fts_add_custom_gesture);
+static DEVICE_ATTR_RW(fts_remove_custom_gesture);
 #endif
 #endif
 
 /*  /sys/devices/soc.0/f9928000.i2c/i2c-6/6-0049  */
 static struct attribute *fts_attr_group[] = {
-	&dev_attr_fwupdate.attr,
-	&dev_attr_appid.attr,
-	&dev_attr_mode_active.attr,
-	&dev_attr_lockdown_info.attr,
-	&dev_attr_strength_frame.attr,
-	&dev_attr_fw_file_test.attr,
-	&dev_attr_stm_fts_cmd.attr,
+	&dev_attr_fts_fwupdate.attr,
+	&dev_attr_fts_appid.attr,
+	&dev_attr_fts_mode_active.attr,
+	&dev_attr_fts_lockdown_info.attr,
+	&dev_attr_fts_strength_frame.attr,
+	&dev_attr_fts_fw_test.attr,
+	&dev_attr_fts_stm_cmd.attr,
 #ifdef USE_ONE_FILE_NODE
-	&dev_attr_feature_enable.attr,
+	&dev_attr_fts_feature_enable.attr,
 #else
 
 #ifdef EDGE_REJ
-	&dev_attr_edge_rej.attr,
+	&dev_attr_fts_edge_rej.attr,
 #endif
 #ifdef CORNER_REJ
-	&dev_attr_corner_rej.attr,
+	&dev_attr_fts_corner_rej.attr,
 #endif
 #ifdef EDGE_PALM_REJ
-	&dev_attr_edge_palm_rej.attr,
+	&dev_attr_fts_edge_palm_rej.attr,
 #endif
 #ifdef CHARGER_MODE
-	&dev_attr_charger_mode.attr,
+	&dev_attr_fts_charger_mode.attr,
 #endif
 #ifdef GLOVE_MODE
-	&dev_attr_glove_mode.attr,
+	&dev_attr_fts_glove_mode.attr,
 #endif
 #ifdef VR_MODE
-	&dev_attr_vr_mode.attr,
+	&dev_attr_fts_vr_mode.attr,
 #endif
 #ifdef COVER_MODE
-	&dev_attr_cover_mode.attr,
+	&dev_attr_fts_cover_mode.attr,
 #endif
 #ifdef STYLUS_MODE
-	&dev_attr_stylus_mode.attr,
+	&dev_attr_fts_stylus_mode.attr,
 #endif
 
 #endif
 
 #ifdef PHONE_GESTURE
-	&dev_attr_gesture_mask.attr,
-	&dev_attr_gesture_coordinates.attr,
+	&dev_attr_fts_gesture_mask.attr,
+	&dev_attr_fts_gesture_coordinates.attr,
 #ifdef USE_CUSTOM_GESTURES
-	&dev_attr_add_custom_gesture.attr,
-	&dev_attr_remove_custom_gesture.attr,
+	&dev_attr_fts_add_custom_gesture.attr,
+	&dev_attr_fts_remove_custom_gesture.attr,
 #endif
 
 #endif
@@ -3606,7 +2735,6 @@ static int fts_command(struct fts_ts_info *info, unsigned char cmd)
 	return ret;
 }
 
-
 void fts_input_report_key(struct fts_ts_info *info, int key_code)
 {
 	mutex_lock(&info->input_report_mutex);
@@ -3616,7 +2744,6 @@ void fts_input_report_key(struct fts_ts_info *info, int key_code)
 	input_sync(info->input_dev);
 	mutex_unlock(&info->input_report_mutex);
 }
-
 
 /*
  * New Interrupt handle implementation
@@ -3653,6 +2780,7 @@ static void fts_enter_pointer_event_handler(struct fts_ts_info *info,
 	int minor;
 	int major, distance;
 	u8 touchsize;
+	struct touch_event *touch = NULL;
 
 	distance = 0;
 	if (!info->resume_bit)
@@ -3683,9 +2811,6 @@ static void fts_enter_pointer_event_handler(struct fts_ts_info *info,
 	input_mt_slot(info->input_dev, touchId);
 	input_mt_report_slot_state(info->input_dev, MT_TOOL_FINGER, 1);
 
-	logError(0, "%s %s : TouchID = %d,Touchcount = %d,minor:%d,major:%d\n",
-		tag, __func__, touchId, touchcount, minor, major);
-
 	if (touchcount == 1) {
 		input_report_key(info->input_dev, BTN_TOUCH, 1);
 		input_report_key(info->input_dev, BTN_TOOL_FINGER, 1);
@@ -3695,6 +2820,46 @@ static void fts_enter_pointer_event_handler(struct fts_ts_info *info,
 	input_report_abs(info->input_dev, ABS_MT_TOUCH_MAJOR, major);
 	input_report_abs(info->input_dev, ABS_MT_TOUCH_MINOR, minor);
 	input_report_abs(info->input_dev, ABS_MT_DISTANCE, distance);
+
+	if (!info->aoi_notify_enabled)
+		goto no_report;
+
+	if ((x >= info->aoi_left && x < info->aoi_right)
+		&& (y >= info->aoi_top && y < info->aoi_bottom)) {
+
+		touch = &info->event[touchId];
+		touch->x = x;
+		touch->y = y;
+		touch->fid = touchId;
+		touch->type = 'M';
+		do_gettimeofday(&touch->time);
+
+		if (!test_bit(touchId, &info->finger_pressed)) {
+			touch->type = 'D';
+			__set_bit(touchId, &info->finger_pressed);
+		}
+		__set_bit(touchId, &info->event_mask);
+	} else {
+		if (test_bit(touchId, &info->finger_pressed)) {
+
+			touch = &info->event[touchId];
+			touch->x = 0;
+			touch->y = 0;
+			touch->fid = touchId;
+			touch->type = 'U';
+			do_gettimeofday(&touch->time);
+
+			__clear_bit(touchId, &info->finger_pressed);
+			__set_bit(touchId, &info->event_mask);
+		}
+	}
+
+	if (info->event_mask) {
+		touch_event_call_notifier(info->event_mask,
+				(void *)&info->event[0]);
+		info->event_mask = 0;
+	}
+
 no_report:
 	return;
 
@@ -3704,9 +2869,9 @@ no_report:
 static void fts_leave_pointer_event_handler(struct fts_ts_info *info,
 			unsigned char *event)
 {
-
 	unsigned char touchId, touchcount;
 	u8 touchsize;
+	struct touch_event *touch = NULL;
 
 	touchId = event[1] & 0x0F;
 	touchcount = (event[1] & 0xF0) >> 4;
@@ -3724,6 +2889,26 @@ static void fts_leave_pointer_event_handler(struct fts_ts_info *info,
 
 	input_report_abs(info->input_dev, ABS_MT_TRACKING_ID, -1);
 
+	if (!info->aoi_notify_enabled)
+		return;
+
+	if (test_bit(touchId, &info->finger_pressed)) {
+		touch = &info->event[touchId];
+		touch->x = 0;
+		touch->y = 0;
+		touch->fid = touchId;
+		touch->type = 'U';
+		do_gettimeofday(&touch->time);
+
+		__clear_bit(touchId, &info->finger_pressed);
+		__set_bit(touchId, &info->event_mask);
+	}
+
+	if (info->event_mask) {
+		touch_event_call_notifier(info->event_mask,
+				(void *)&info->event[0]);
+		info->event_mask = 0;
+	}
 }
 
 /* EventId : 0x05 */
@@ -4073,16 +3258,14 @@ static void fts_event_handler(struct work_struct *work)
 	unsigned char data[FIFO_EVENT_SIZE] = {0};
 	unsigned char eventId;
 
-	event_dispatch_handler_t event_handler;
+	struct event_dispatch_handler_t event_handler;
 
 	info = container_of(work, struct fts_ts_info, work);
 	/*
 	 * read all the FIFO and parsing events
 	 */
 
-	/* wake_lock_timeout(&info->wakelock, HZ); */
-	__pm_wakeup_event(&info->wakeup_source, HZ);
-	/* logError(1, "%s %s: begin\n", tag, __func__); */
+	__pm_wakeup_event(info->wakeup_source, HZ);
 	regAdd = FIFO_CMD_READONE;
 
 	for (count = 0; count < FIFO_DEPTH; count++) {
@@ -4092,71 +3275,15 @@ static void fts_event_handler(struct work_struct *work)
 			eventId = data[0];
 		else
 			break;
-		/* if(data[7]&0x20) */
-		/* logError(1, "%s %s overflow ID = %02X  Last = %02X\n",*/
-		/* tag, __func__, data[0], data[7]);*/
 
 		if (eventId < EVENTID_LAST) {
 			event_handler = info->event_dispatch_table[eventId];
-			event_handler(info, (data));
+			event_handler.handler(info, (data));
 		}
 	}
 	input_sync(info->input_dev);
 
-	/* re-enable interrupts */
 	fts_interrupt_enable(info);
-}
-
-static int cx_crc_check(void)
-{
-	unsigned char regAdd1[3] = {FTS_CMD_HW_REG_R, ADDR_CRC_BYTE0,
-				ADDR_CRC_BYTE1};
-	unsigned char val[2] = {0};
-	unsigned char crc_status;
-	int res;
-	u8 cmd[4] = { FTS_CMD_HW_REG_W, 0x00, 0x00, SYSTEM_RESET_VALUE };
-	int event_to_search[2] = {(int)EVENTID_ERROR_EVENT,
-			(int)EVENT_TYPE_CHECKSUM_ERROR};
-	u8 readData[FIFO_EVENT_SIZE] = {0};
-
-	/* read 2 bytes because the first one is a dummy byte! */
-	res = fts_readCmd(regAdd1, sizeof(regAdd1), val, 2);
-	if (res < OK) {
-		logError(1, "%s %s Cannot read crc status ERROR %08X\n",
-			tag, __func__, res);
-		return res;
-	}
-
-	crc_status = val[1] & CRC_MASK;
-	if (crc_status != OK) {
-		logError(1, "%s %s CRC ERROR = %X\n",
-			tag, __func__, crc_status);
-		return crc_status;
-	}
-
-	logError(0, "%s %s: Verifying if Config CRC Error...\n", tag, __func__);
-	u16ToU8_be(SYSTEM_RESET_ADDRESS, &cmd[1]);
-	res = fts_writeCmd(cmd, 4);
-	if (res < OK) {
-		logError(1, "%s %s Cannot send system resest command:%08X\n",
-			tag, __func__, res);
-		return res;
-	}
-	setSystemResettedDown(1);
-	setSystemResettedUp(1);
-	res = pollForEvent(event_to_search, 2, readData, GENERAL_TIMEOUT);
-	if (res < OK) {
-		logError(0, "%s %s: No Config CRC Found!\n", tag, __func__);
-	} else {
-		if (readData[2] == CRC_CONFIG_SIGNATURE ||
-				readData[2] == CRC_CONFIG) {
-			logError(1, "%s:%s: CRC Error for config found! %02X\n",
-				tag, __func__, readData[2]);
-			return readData[2];
-		}
-	}
-
-	return OK;
 }
 
 static void fts_fw_update_auto(struct work_struct *work)
@@ -4174,32 +3301,39 @@ static void fts_fw_update_auto(struct work_struct *work)
 	struct delayed_work, work);
 	int crc_status = 0;
 	int error = 0;
+	struct Firmware fwD;
+	int orig_size;
+	u8 *orig_data;
 
 	info = container_of(fwu_work, struct fts_ts_info, fwu_work);
 	logError(0, "%s Fw Auto Update is starting...\n", tag);
 
-	/* check CRC status */
-	ret = cx_crc_check();
-	if (ret > OK && ftsInfo.u16_fwVer == 0x0000) {
-		logError(1, "%s %s: CRC Error or NO FW!\n", tag, __func__);
-		crc_status = 1;
-	} else {
-		crc_status = 0;
-		logError(0, "%s %s:NO Error or can't read CRC register!\n",
-			tag, __func__);
+	ret = getFWdata(PATH_FILE_FW, &orig_data, &orig_size, 0);
+	if (ret < OK) {
+		logError(0, "%s %s: impossible retrieve FW... ERROR %08X\n",
+			tag, __func__, ERROR_MEMH_READ);
+		ret = (ret | ERROR_MEMH_READ);
+		goto NO_FIRMWARE_UPDATE;
 	}
 
-	retval = flashProcedure(PATH_FILE_FW, crc_status, 1);
-	if ((retval & ERROR_MEMH_READ) || (retval & ERROR_FW_NO_UPDATE)) {
-		logError(1, "%s %s: no firmware file or no newer firmware!\n",
-			tag, __func__);
+	ret = parseBinFile(orig_data, orig_size, &fwD, 1);
+	if (ret < OK) {
+		logError(1, "%s %s: impossible parse ERROR %08X\n",
+			tag, __func__, ERROR_MEMH_READ);
+		ret = (ret | ERROR_MEMH_READ);
+		kfree(fwD.data);
 		goto NO_FIRMWARE_UPDATE;
-	} else if ((retval & 0xFF000000) == ERROR_FLASH_PROCEDURE) {
+	}
+
+	fts_chip_powercycle(info);
+	retval = flash_burn(&fwD, crc_status, 1);
+
+	if ((retval & 0xFF000000) == ERROR_FLASH_PROCEDURE) {
 		logError(1, "%s %s:firmware update retry! ERROR %08X\n",
 			tag, __func__, retval);
 		fts_chip_powercycle(info);
 
-		retval1 = flashProcedure(PATH_FILE_FW, crc_status, 1);
+		retval1 = flash_burn(&fwD, crc_status, 1);
 
 		if ((retval1 & 0xFF000000) == ERROR_FLASH_PROCEDURE) {
 			logError(1, "%s %s: update failed again! ERROR %08X\n",
@@ -4208,8 +3342,7 @@ static void fts_fw_update_auto(struct work_struct *work)
 		}
 	}
 
-	logError(0, "%s %s: Verifying if CX CRC Error...\n",
-		tag, __func__, ret);
+	kfree(fwD.data);
 	u16ToU8_be(SYSTEM_RESET_ADDRESS, &cmd[1]);
 	ret = fts_writeCmd(cmd, 4);
 	if (ret < OK) {
@@ -4347,9 +3480,10 @@ static irqreturn_t fts_interrupt_handler(int irq, void *handle)
 static int fts_interrupt_install(struct fts_ts_info *info)
 {
 	int i, error = 0;
+	size_t len;
 
-	info->event_dispatch_table = kzalloc(sizeof(event_dispatch_handler_t)
-				* EVENTID_LAST, GFP_KERNEL);
+	len = sizeof(struct event_dispatch_handler_t) * EVENTID_LAST;
+	info->event_dispatch_table = kzalloc(len, GFP_KERNEL);
 
 	if (!info->event_dispatch_table) {
 		logError(1, "%s OOM allocating event dispatch table\n", tag);
@@ -4357,7 +3491,7 @@ static int fts_interrupt_install(struct fts_ts_info *info)
 	}
 
 	for (i = 0; i < EVENTID_LAST; i++)
-		info->event_dispatch_table[i] = fts_nop_event_handler;
+		info->event_dispatch_table[i].handler = fts_nop_event_handler;
 	install_handler(info, ENTER_POINTER, enter_pointer);
 	install_handler(info, LEAVE_POINTER, leave_pointer);
 	install_handler(info, MOTION_POINTER, motion_pointer);
@@ -4380,21 +3514,18 @@ static int fts_interrupt_install(struct fts_ts_info *info)
 	hrtimer_start(&info->timer, ktime_set(1, 0), HRTIMER_MODE_REL);
 #else
 	logError(0, "%s Interrupt Mode\n", tag);
-	if (request_irq(info->client->irq, fts_interrupt_handler,
-		IRQF_TRIGGER_LOW, info->client->name, info)) {
+	if (request_threaded_irq(info->client->irq, NULL, fts_interrupt_handler,
+		IRQF_TRIGGER_LOW | IRQF_ONESHOT, info->client->name, info)) {
 		logError(1, "%s Request irq failed\n", tag);
 		kfree(info->event_dispatch_table);
 		error = -EBUSY;
-	} /*else {*/
-	/*error = fts_enableInterrupt();*/
-	/*}*/
+	}
 #endif
 	return error;
 }
 
 static void fts_interrupt_uninstall(struct fts_ts_info *info)
 {
-
 	fts_disableInterrupt();
 
 	kfree(info->event_dispatch_table);
@@ -4412,6 +3543,21 @@ static void fts_interrupt_enable(struct fts_ts_info *info)
 #else
 	enable_irq(info->client->irq);
 #endif
+	/* enable the touch IC irq */
+	fts_enableInterrupt();
+}
+
+static void fts_interrupt_disable(struct fts_ts_info *info)
+{
+	/* disable the touch IC irq */
+	fts_disableInterrupt();
+
+#ifdef FTS_USE_POLLING_MODE
+	hrtimer_cancel(&info->timer);
+#else
+	disable_irq(info->client->irq);
+#endif
+
 }
 
 static int fts_init(struct fts_ts_info *info)
@@ -4495,7 +3641,6 @@ int fts_chip_powercycle(struct fts_ts_info *info)
 	/* time needed by the regulators for reaching the regime values */
 	msleep(20);
 
-
 	if (info->bdata->reset_gpio != GPIO_NOT_DEFINED) {
 		/* time to wait before bring up the reset */
 		/* gpio after the power up of the regulators */
@@ -4559,7 +3704,6 @@ int fts_chip_powercycle2(struct fts_ts_info *info, unsigned long sleep)
 	/* time needed by the regulators for reaching the regime values */
 	msleep(500);
 
-
 	if (info->bdata->reset_gpio != GPIO_NOT_DEFINED) {
 		/*
 		 * time to wait before bring up the reset
@@ -4596,7 +3740,9 @@ static int fts_init_afterProbe(struct fts_ts_info *info)
 #if defined(CONFIG_FB_MSM)
 	error |= fb_register_client(&info->notifier);
 #else
-	error |= msm_drm_register_client(&info->notifier);
+	if (active_panel)
+		error |= drm_panel_notifier_register(active_panel,
+			&info->notifier);
 #endif
 
 	if (error < OK)
@@ -4886,6 +4032,84 @@ static int fts_mode_handler(struct fts_ts_info *info, int force)
 	return res;
 }
 
+static int fts_chip_power_switch(struct fts_ts_info *info, bool on)
+{
+	int error = -1;
+
+	if (info->bdata->pwr_on_suspend) {
+		if (!info->ts_pinctrl)
+			return 0;
+
+		if (on) {
+			error = pinctrl_select_state(info->ts_pinctrl,
+				info->pinctrl_state_active);
+			if (error < 0)
+				logError(1, "%s: Failed to select %s\n",
+					__func__, PINCTRL_STATE_ACTIVE);
+		} else {
+			error = pinctrl_select_state(info->ts_pinctrl,
+				info->pinctrl_state_suspend);
+			if (error < 0)
+				logError(1, "%s: Failed to select %s\n",
+					__func__, PINCTRL_STATE_SUSPEND);
+		}
+
+		return 0;
+	}
+
+	if (on) {
+		if (info->bus_reg) {
+			error = regulator_enable(info->bus_reg);
+			if (error < 0)
+				logError(1, "%s %s: Failed to enable AVDD\n",
+					tag, __func__);
+		}
+
+		if (info->pwr_reg) {
+			error = regulator_enable(info->pwr_reg);
+			if (error < 0)
+				logError(1, "%s %s: Failed to enable DVDD\n",
+					tag, __func__);
+		}
+
+		if (info->ts_pinctrl) {
+			if (pinctrl_select_state(info->ts_pinctrl,
+				info->pinctrl_state_active) < 0) {
+				logError(1, "%s: Failed to select %s\n",
+					__func__, PINCTRL_STATE_ACTIVE);
+			}
+		}
+	} else {
+		if (info->bdata->reset_gpio != GPIO_NOT_DEFINED)
+			gpio_set_value(info->bdata->reset_gpio, 0);
+		else
+			msleep(300);
+
+		if (info->ts_pinctrl) {
+			if (pinctrl_select_state(info->ts_pinctrl,
+				info->pinctrl_state_suspend) < 0) {
+				logError(1, "%s: Failed to select %s\n",
+					__func__, PINCTRL_STATE_SUSPEND);
+			}
+		}
+
+		if (info->pwr_reg) {
+			error = regulator_disable(info->pwr_reg);
+			if (error < 0)
+				logError(1, "%s %s: Failed to disable DVDD\n",
+					tag, __func__);
+		}
+
+		if (info->bus_reg) {
+			error = regulator_disable(info->bus_reg);
+			if (error < 0)
+				logError(1, "%s %s: Failed to disable AVDD\n",
+					tag, __func__);
+		}
+	}
+	return error;
+}
+
 
 static void fts_resume_work(struct work_struct *work)
 {
@@ -4893,26 +4117,16 @@ static void fts_resume_work(struct work_struct *work)
 
 	info = container_of(work, struct fts_ts_info, resume_work);
 
-	__pm_wakeup_event(&info->wakeup_source, HZ);
+	__pm_wakeup_event(info->wakeup_source, HZ);
 
-	if (info->ts_pinctrl) {
-		/*
-		 * Pinctrl handle is optional. If pinctrl handle is found
-		 * let pins to be configured in active state. If not
-		 * found continue further without error.
-		 */
-		if (pinctrl_select_state(info->ts_pinctrl,
-					info->pinctrl_state_active) < 0) {
-			logError(1, "%s: Failed to select %s pinstate\n",
-				__func__, PINCTRL_STATE_ACTIVE);
-		}
-	}
+	fts_chip_power_switch(info, true);
 
 	info->resume_bit = 1;
+
+	fts_system_reset();
 #ifdef USE_NOISE_PARAM
 	readNoiseParameters(noise_params);
 #endif
-	fts_system_reset();
 
 #ifdef USE_NOISE_PARAM
 	writeNoiseParameters(noise_params);
@@ -4924,9 +4138,8 @@ static void fts_resume_work(struct work_struct *work)
 
 	info->sensor_sleep = false;
 
-	fts_enableInterrupt();
+	fts_interrupt_enable(info);
 }
-
 
 static void fts_suspend_work(struct work_struct *work)
 {
@@ -4934,43 +4147,29 @@ static void fts_suspend_work(struct work_struct *work)
 
 	info = container_of(work, struct fts_ts_info, suspend_work);
 
-	__pm_wakeup_event(&info->wakeup_source, HZ);
+	__pm_wakeup_event(info->wakeup_source, HZ);
 
 	info->resume_bit = 0;
 
 	fts_mode_handler(info, 0);
 
+	fts_interrupt_disable(info);
 	release_all_touches(info);
 	info->sensor_sleep = true;
 
-	fts_enableInterrupt();
-
-	if (info->ts_pinctrl) {
-		/*
-		 * Pinctrl handle is optional. If pinctrl handle is found
-		 * let pins to be configured in suspend state. If not
-		 * found continue further without error.
-		 */
-		if (pinctrl_select_state(info->ts_pinctrl,
-					info->pinctrl_state_suspend) < 0) {
-			logError(1, "%s: Failed to select %s pinstate\n",
-				__func__, PINCTRL_STATE_SUSPEND);
-		}
-	}
+	fts_chip_power_switch(info, false);
 }
-
 
 #if defined(CONFIG_FB_MSM)
 static int fts_fb_state_chg_callback(struct notifier_block *nb,
 			unsigned long val, void *data)
 {
-
 	struct fts_ts_info *info = container_of(nb,
 			struct fts_ts_info, notifier);
 	struct fb_event *evdata = data;
 	unsigned int blank;
 
-	if (!evdata || (evdata->id != 0))
+	if (!evdata)
 		return 0;
 
 	if (val != FB_EVENT_BLANK)
@@ -5016,34 +4215,50 @@ static int fts_fb_state_chg_callback(struct notifier_block *nb,
 {
 	struct fts_ts_info *info = container_of(nb, struct fts_ts_info,
 				notifier);
-	struct msm_drm_notifier *evdata = data;
+	struct drm_panel_notifier *evdata = data;
 	unsigned int blank;
 
-	if (!evdata || (evdata->id != 0))
+	if (!evdata)
 		return 0;
 
-	if (val != MSM_DRM_EVENT_BLANK)
+	if (val != DRM_PANEL_EVENT_BLANK)
 		return 0;
+
 	logError(0, "%s %s: fts notifier begin!\n", tag, __func__);
-
-	if (evdata->data && val == MSM_DRM_EVENT_BLANK && info) {
+	if (evdata->data && val == DRM_PANEL_EVENT_BLANK && info) {
 		blank = *(int *) (evdata->data);
 
 		switch (blank) {
-		case MSM_DRM_BLANK_POWERDOWN:
-			if (info->sensor_sleep)
+		case DRM_PANEL_BLANK_POWERDOWN:
+			if (info->sensor_sleep && info->aoi_notify_enabled)
 				break;
-			logError(0, "%s %s: MSM_DRM_BLANK_UNBLANK\n",
-					tag, __func__);
-			queue_work(info->event_wq, &info->suspend_work);
+
+			if (info->aoi_notify_enabled)
+				info->aoi_wake_on_suspend = true;
+			else
+				info->aoi_wake_on_suspend = false;
+
+			if (info->aoi_wake_on_suspend) {
+				info->sensor_sleep = true;
+				__pm_stay_awake(info->wakeup_source);
+			} else {
+				queue_work(info->event_wq, &info->suspend_work);
+			}
 			break;
 
-		case MSM_DRM_BLANK_UNBLANK:
+		case DRM_PANEL_BLANK_UNBLANK:
+			if (info->aoi_wake_on_suspend)
+				__pm_relax(info->wakeup_source);
+
 			if (!info->sensor_sleep)
 				break;
-			logError(0, "%s %s: MSM_DRM_BLANK_UNBLANK\n",
-					tag, __func__);
-			queue_work(info->event_wq, &info->resume_work);
+
+			if (!info->resume_bit)
+				queue_work(info->event_wq, &info->resume_work);
+
+			if (info->aoi_wake_on_suspend)
+				info->sensor_sleep = false;
+
 			break;
 		default:
 			break;
@@ -5123,6 +4338,21 @@ static int fts_get_reg(struct fts_ts_info *info, bool get)
 			retval = PTR_ERR(info->pwr_reg);
 			goto regulator_put;
 		}
+
+		retval = regulator_set_load(info->pwr_reg, 62000);
+		if (retval < 0) {
+			logError(1, "%s %s: Failed to set power load\n",
+				tag, __func__);
+			goto regulator_put;
+		}
+
+		retval = regulator_set_voltage(info->pwr_reg,
+				FTS_DVDD_VOL_MIN, FTS_DVDD_VOL_MAX);
+		if (retval < 0) {
+			logError(1, "%s %s: Failed to set power voltage\n",
+				tag, __func__);
+			goto regulator_put;
+		}
 	}
 
 	if ((bdata->bus_reg_name != NULL) && (*bdata->bus_reg_name != 0)) {
@@ -5133,6 +4363,22 @@ static int fts_get_reg(struct fts_ts_info *info, bool get)
 				"%s %s:Failed to get bus pullup regulator\n",
 				tag, __func__);
 			retval = PTR_ERR(info->bus_reg);
+			goto regulator_put;
+		}
+
+		retval = regulator_set_load(info->bus_reg, 20000);
+		if (retval < 0) {
+			logError(1, "%s %s: Failed to set power load\n",
+				tag, __func__);
+			goto regulator_put;
+		}
+
+		retval = regulator_set_voltage(info->bus_reg,
+				FTS_AVDD_VOL_MIN, FTS_AVDD_VOL_MAX);
+
+		if (retval < 0) {
+			logError(1, "%s %s: Failed to set power voltage\n",
+				tag, __func__);
 			goto regulator_put;
 		}
 	}
@@ -5275,6 +4521,9 @@ static int parse_dt(struct device *dev,
 
 	logError(0, "%s irq_gpio = %d\n", tag, bdata->irq_gpio);
 
+	bdata->pwr_on_suspend =
+		of_property_read_bool(np, "st,power_on_suspend");
+
 	retval = of_property_read_string(np, "st,regulator_dvdd", &name);
 	if (retval == -EINVAL)
 		bdata->pwr_reg_name = NULL;
@@ -5307,7 +4556,62 @@ static int parse_dt(struct device *dev,
 	return OK;
 }
 
-static int fts_probe(struct i2c_client *client,
+static int check_dt(struct device_node *np)
+{
+#if !defined(CONFIG_FB_MSM)
+	int i;
+	int count;
+	struct device_node *node;
+	struct drm_panel *panel;
+
+	count = of_count_phandle_with_args(np, "panel", NULL);
+	if (count <= 0)
+		return OK;
+
+	for (i = 0; i < count; i++) {
+		node = of_parse_phandle(np, "panel", i);
+		panel = of_drm_find_panel(node);
+		of_node_put(node);
+		if (!IS_ERR(panel)) {
+			active_panel = panel;
+			return OK;
+		}
+	}
+
+#endif
+	return -ENODEV;
+}
+
+static int check_default_tp(struct device_node *dt, const char *prop)
+{
+	const char *active_tp;
+	const char *compatible;
+	char *start;
+	int ret;
+
+	ret = of_property_read_string(dt->parent, prop, &active_tp);
+	if (ret) {
+		pr_err(" %s:fail to read %s %d\n", __func__, prop, ret);
+		return -ENODEV;
+	}
+
+	ret = of_property_read_string(dt, "compatible", &compatible);
+	if (ret < 0) {
+		pr_err(" %s:fail to read %s %d\n", __func__, "compatible", ret);
+		return -ENODEV;
+	}
+
+	start = strnstr(active_tp, compatible, strlen(active_tp));
+	if (start == NULL) {
+		pr_err(" %s:no match compatible, %s, %s\n",
+			__func__, compatible, active_tp);
+		ret = -ENODEV;
+	}
+
+	return ret;
+}
+
+static int fts_probe_internal(struct i2c_client *client,
 		const struct i2c_device_id *idp)
 {
 	struct fts_ts_info *info = NULL;
@@ -5315,22 +4619,16 @@ static int fts_probe(struct i2c_client *client,
 	struct device_node *dp = client->dev.of_node;
 	int retval;
 	int skip_5_1 = 0;
-	struct device_node *dt = client->dev.of_node;
 
 	logError(0, "%s %s: driver probe begin!\n", tag, __func__);
 
-	logError(0, "%s SET I2C Functionality and Dev INFO:\n", tag);
-	openChannel(client);
-	logError(0, "%s driver ver. %s (built on)\n", tag, FTS_TS_DRV_VERSION);
-
-	if (st_check_assigned_tp(dt, "compatible",
-		"qcom,i2c-touch-active") < 0)
-		goto err_dt_not_match;
 	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C)) {
 		logError(1, "%s Unsupported I2C functionality\n", tag);
 		error = -EIO;
 		goto ProbeErrorExit_0;
 	}
+
+	openChannel(client);
 
 	info = kzalloc(sizeof(struct fts_ts_info), GFP_KERNEL);
 	if (!info) {
@@ -5416,7 +4714,8 @@ static int fts_probe(struct i2c_client *client,
 	INIT_DELAYED_WORK(&info->fwu_work, fts_fw_update_auto);
 
 	logError(0, "%s SET Event Handler:\n", tag);
-	wakeup_source_init(&info->wakeup_source, "fts_tp");
+	info->wakeup_source = wakeup_source_register(&client->dev,
+						     dev_name(&client->dev));
 	info->event_wq = alloc_workqueue("fts-event-queue",
 				WQ_UNBOUND|WQ_HIGHPRI|WQ_CPU_INTENSIVE, 1);
 	if (!info->event_wq) {
@@ -5505,7 +4804,6 @@ static int fts_probe(struct i2c_client *client,
 
 	mutex_init(&(info->input_report_mutex));
 
-
 #ifdef PHONE_GESTURE
 	mutex_init(&gestureMask_mutex);
 #endif
@@ -5586,7 +4884,6 @@ static int fts_probe(struct i2c_client *client,
 	}
 #endif
 
-
 #ifdef DRIVER_TEST
 	if (fts_cmd_class == NULL)
 		fts_cmd_class = class_create(THIS_MODULE, FTS_TS_DRV_NAME);
@@ -5608,9 +4905,31 @@ static int fts_probe(struct i2c_client *client,
 		goto ProbeErrorExit_11;
 	}
 #endif
+
+	if (fts_cmd_class == NULL)
+		fts_cmd_class = class_create(THIS_MODULE, FTS_TS_DRV_NAME);
+	info->aoi_cmd_dev = device_create(fts_cmd_class,
+			NULL, DCHIP_ID_0, info, "touch_aoi");
+	if (IS_ERR(info->aoi_cmd_dev)) {
+		logError(1,
+			"%s ERROR: Failed to create device for the sysfs\n",
+			tag);
+		goto ProbeErrorExit_10;
+	}
+
+	dev_set_drvdata(info->aoi_cmd_dev, info);
+
+	error = sysfs_create_group(&info->aoi_cmd_dev->kobj,
+			&aoi_cmd_attr_group);
+	if (error) {
+		logError(1, "%s ERROR: Failed to create sysfs group\n", tag);
+		goto ProbeErrorExit_11;
+	}
+
 	queue_delayed_work(info->fwu_workqueue, &info->fwu_work,
 			msecs_to_jiffies(EXP_FN_WORK_DELAY_MS));
 	logError(1, "%s Probe Finished!\n", tag);
+
 	return OK;
 
 	/* error exit path */
@@ -5649,7 +4968,7 @@ ProbeErrorExit_5:
 
 ProbeErrorExit_4:
 	destroy_workqueue(info->fwu_workqueue);
-	wakeup_source_trash(&info->wakeup_source);
+	wakeup_source_unregister(info->wakeup_source);
 
 ProbeErrorExit_3:
 	if (info->ts_pinctrl) {
@@ -5676,10 +4995,27 @@ ProbeErrorExit_0P1:
 	kfree(info);
 
 ProbeErrorExit_0:
-err_dt_not_match:
 	logError(1, "%s Probe Failed!\n", tag);
 
 	return error;
+}
+
+static int fts_probe(struct i2c_client *client, const struct i2c_device_id *idp)
+{
+	int error = 0;
+	struct device_node *dp = client->dev.of_node;
+
+	if (check_dt(dp)) {
+		if (!check_default_tp(dp, "qcom,i2c-touch-active"))
+			error = -EPROBE_DEFER;
+		else
+			error = -ENODEV;
+
+		return error;
+	}
+
+	device_init_wakeup(&client->dev, true);
+	return fts_probe_internal(client, idp);
 }
 
 static int fts_remove(struct i2c_client *client)
@@ -5709,7 +5045,8 @@ static int fts_remove(struct i2c_client *client)
 #if defined(CONFIG_FB_MSM)
 	fb_unregister_client(&info->notifier);
 #else
-	msm_drm_unregister_client(&info->notifier);
+	if (active_panel)
+		drm_panel_notifier_register(active_panel, &info->notifier);
 #endif
 
 	/* unregister the device */
@@ -5724,7 +5061,7 @@ static int fts_remove(struct i2c_client *client)
 	/* Remove the work thread */
 	destroy_workqueue(info->event_wq);
 	/* wake_lock_destroy(&info->wakelock); */
-	wakeup_source_trash(&info->wakeup_source);
+	wakeup_source_unregister(info->wakeup_source);
 	destroy_workqueue(info->fwu_workqueue);
 
 	if (info->ts_pinctrl) {
@@ -5746,6 +5083,7 @@ static int fts_remove(struct i2c_client *client)
 	kfree(info->i2c_data);
 	kfree(info);
 
+	device_init_wakeup(&client->dev, false);
 	return OK;
 }
 
@@ -5779,7 +5117,6 @@ static void __exit fts_driver_exit(void)
 {
 	i2c_del_driver(&fts_i2c_driver);
 }
-
 
 late_initcall(fts_driver_init);
 module_exit(fts_driver_exit);

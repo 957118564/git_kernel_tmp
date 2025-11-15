@@ -26,17 +26,16 @@
 #ifndef NO_SYNC_SMP_MB
 #define sync_smp_mb() smp_mb()
 #else
-#define sync_smp_mb() ((void)0)
+#define sync_smp_mb() do {} while (0)
 #endif
 
 #ifndef NO_READ_SIDE_SMP_MB
 #define rs_smp_mb() smp_mb()
 #else
-#define rs_smp_mb() ((void)0)
+#define rs_smp_mb() do {} while (0)
 #endif
 
-#define ACCESS_ONCE(x) (*(volatile typeof(x) *) &(x))
-#define READ_ONCE(x) ACCESS_ONCE(x)
-#define WRITE_ONCE(x, val) (ACCESS_ONCE(x) = (val))
+#define READ_ONCE(x) (*(volatile typeof(x) *) &(x))
+#define WRITE_ONCE(x) ((*(volatile typeof(x) *) &(x)) = (val))
 
 #endif

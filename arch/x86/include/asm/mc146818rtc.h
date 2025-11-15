@@ -78,8 +78,8 @@ static inline unsigned char current_lock_cmos_reg(void)
 	local_irq_restore(cmos_flags);		\
 	} while (0)
 #else
-#define lock_cmos_prefix(reg) ((void)0)
-#define lock_cmos_suffix(reg) ((void)0)
+#define lock_cmos_prefix(reg) do {} while (0)
+#define lock_cmos_suffix(reg) do {} while (0)
 #define lock_cmos(reg) do { } while (0)
 #define unlock_cmos() do { } while (0)
 #define do_i_have_lock_cmos() 0
@@ -95,8 +95,8 @@ static inline unsigned char current_lock_cmos_reg(void)
 unsigned char rtc_cmos_read(unsigned char addr);
 void rtc_cmos_write(unsigned char val, unsigned char addr);
 
-extern int mach_set_rtc_mmss(const struct timespec *now);
-extern void mach_get_cmos_time(struct timespec *now);
+extern int mach_set_rtc_mmss(const struct timespec64 *now);
+extern void mach_get_cmos_time(struct timespec64 *now);
 
 #define RTC_IRQ 8
 

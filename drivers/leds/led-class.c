@@ -2,6 +2,7 @@
  * LED Class Core
  *
  * Copyright (C) 2005 John Lenz <lenz@cs.wisc.edu>
+ * Copyright (C) 2021 XiaoMi, Inc.
  * Copyright (C) 2005-2007 Richard Purdie <rpurdie@openedhand.com>
  *
  * This program is free software; you can redistribute it and/or modify
@@ -29,14 +30,11 @@ static ssize_t brightness_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
 	struct led_classdev *led_cdev = dev_get_drvdata(dev);
-	unsigned int brightness;
 
-	mutex_lock(&led_cdev->led_access);
+	/* no lock needed for this */
 	led_update_brightness(led_cdev);
-	brightness = led_cdev->brightness;
-	mutex_unlock(&led_cdev->led_access);
 
-	return sprintf(buf, "%u\n", brightness);
+	return sprintf(buf, "%u\n", led_cdev->brightness);
 }
 
 static ssize_t brightness_store(struct device *dev,
@@ -73,13 +71,8 @@ static ssize_t max_brightness_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
 	struct led_classdev *led_cdev = dev_get_drvdata(dev);
-	unsigned int max_brightness;
 
-	mutex_lock(&led_cdev->led_access);
-	max_brightness = led_cdev->max_brightness;
-	mutex_unlock(&led_cdev->led_access);
-
-	return sprintf(buf, "%u\n", max_brightness);
+	return sprintf(buf, "%u\n", led_cdev->max_brightness);
 }
 
 static ssize_t max_brightness_store(struct device *dev,
@@ -95,12 +88,12 @@ static ssize_t max_brightness_store(struct device *dev,
 
 	if (state <= LED_FULL) {
 		led_cdev->max_brightness = state;
-		led_set_brightness(led_cdev, led_cdev->usr_brightness_req);
+		if (led_cdev->usr_brightness_req > 0)
+			led_set_brightness(led_cdev, led_cdev->usr_brightness_req);
 	}
 
 	return size;
 }
-
 static DEVICE_ATTR_RW(max_brightness);
 
 #ifdef CONFIG_LEDS_TRIGGERS
@@ -202,7 +195,6 @@ void led_classdev_suspend(struct led_classdev *led_cdev)
 {
 	led_cdev->flags |= LED_SUSPENDED;
 	led_set_brightness_nopm(led_cdev, 0);
-	flush_work(&led_cdev->set_brightness_work);
 }
 EXPORT_SYMBOL_GPL(led_classdev_suspend);
 
@@ -353,7 +345,6 @@ EXPORT_SYMBOL_GPL(of_led_classdev_register);
  */
 void led_classdev_unregister(struct led_classdev *led_cdev)
 {
-	mutex_lock(&led_cdev->led_access);
 #ifdef CONFIG_LEDS_TRIGGERS
 	down_write(&led_cdev->trigger_lock);
 	if (led_cdev->trigger)
@@ -362,8 +353,6 @@ void led_classdev_unregister(struct led_classdev *led_cdev)
 #endif
 
 	led_cdev->flags |= LED_UNREGISTERING;
-	led_sysfs_disable(led_cdev);
-	mutex_unlock(&led_cdev->led_access);
 
 	/* Stop blinking */
 	led_stop_software_blink(led_cdev);
@@ -380,6 +369,8 @@ void led_classdev_unregister(struct led_classdev *led_cdev)
 	down_write(&leds_list_lock);
 	list_del(&led_cdev->node);
 	up_write(&leds_list_lock);
+
+	mutex_destroy(&led_cdev->led_access);
 }
 EXPORT_SYMBOL_GPL(led_classdev_unregister);
 

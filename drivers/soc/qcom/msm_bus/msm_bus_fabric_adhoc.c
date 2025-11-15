@@ -1,13 +1,6 @@
-/* Copyright (c) 2014-2016, 2019, Linux Foundation. All rights reserved.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 and
- * only version 2 as published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Copyright (c) 2014-2016, 2018-2019, Linux Foundation. All rights reserved.
  */
 
 #include <linux/clk.h>
@@ -18,12 +11,11 @@
 #include <linux/module.h>
 #include <linux/slab.h>
 #include <soc/qcom/rpm-smd.h>
+#include <trace/events/trace_msm_bus.h>
 #include "msm_bus_core.h"
 #include "msm_bus_adhoc.h"
 #include "msm_bus_noc.h"
 #include "msm_bus_bimc.h"
-
-static LIST_HEAD(fabdev_list);
 
 static int msm_bus_dev_init_qos(struct device *dev, void *data);
 
@@ -73,7 +65,7 @@ ssize_t bw_store(struct device *dev, struct device_attribute *attr,
 	return count;
 }
 
-DEVICE_ATTR(bw, 0600, bw_show, bw_store);
+DEVICE_ATTR_RW(bw);
 
 struct static_rules_type {
 	int num_rules;
@@ -254,6 +246,9 @@ static int send_rpm_msg(struct msm_bus_node_device_type *ndev, int ctx)
 				 ndev->node_info->mas_rpm_id);
 			goto exit_send_rpm_msg;
 		}
+		trace_bus_agg_bw(ndev->node_info->id,
+			ndev->node_info->mas_rpm_id, rpm_ctx,
+			ndev->node_bw[ctx].sum_ab);
 	}
 
 	if (ndev->node_info->slv_rpm_id != -1) {
@@ -268,6 +263,9 @@ static int send_rpm_msg(struct msm_bus_node_device_type *ndev, int ctx)
 				ndev->node_info->slv_rpm_id);
 			goto exit_send_rpm_msg;
 		}
+		trace_bus_agg_bw(ndev->node_info->id,
+			ndev->node_info->slv_rpm_id, rpm_ctx,
+			ndev->node_bw[ctx].sum_ab);
 	}
 exit_send_rpm_msg:
 	return ret;
@@ -385,7 +383,7 @@ exit_flush_clk_data:
 		node->node_bw[ctx].cur_clk_hz = 0;
 
 	if (nodeclk)
-		nodeclk->dirty = 0;
+		nodeclk->dirty = false;
 	return ret;
 }
 
@@ -406,50 +404,6 @@ static int msm_bus_agg_fab_clks(struct msm_bus_node_device_type *bus_dev)
 	return ret;
 }
 
-static void msm_bus_log_fab_max_votes(struct msm_bus_node_device_type *bus_dev)
-{
-	int ctx;
-	uint32_t vrail_comp = 0;
-	struct msm_bus_node_device_type *node;
-	uint64_t max_ib, max_ib_temp[NUM_CTX];
-
-	for (ctx = 0; ctx < NUM_CTX; ctx++) {
-		max_ib_temp[ctx] = 0;
-		bus_dev->node_bw[ctx].max_ib = 0;
-		bus_dev->node_bw[ctx].max_ab = 0;
-		bus_dev->node_bw[ctx].max_ib_cl_name = NULL;
-		bus_dev->node_bw[ctx].max_ab_cl_name = NULL;
-	}
-
-	list_for_each_entry(node, &bus_dev->devlist, dev_link) {
-		for (ctx = 0; ctx < NUM_CTX; ctx++) {
-			max_ib = node->node_bw[ctx].max_ib;
-			vrail_comp = node->node_bw[ctx].vrail_used;
-
-			if (vrail_comp && (vrail_comp != 100)) {
-				max_ib *= 100;
-				max_ib = msm_bus_div64(vrail_comp, max_ib);
-			}
-
-			if (max_ib > max_ib_temp[ctx]) {
-				max_ib_temp[ctx] = max_ib;
-				bus_dev->node_bw[ctx].max_ib =
-					node->node_bw[ctx].max_ib;
-				bus_dev->node_bw[ctx].max_ib_cl_name =
-					node->node_bw[ctx].max_ib_cl_name;
-			}
-
-			if (node->node_bw[ctx].max_ab >
-					bus_dev->node_bw[ctx].max_ab) {
-				bus_dev->node_bw[ctx].max_ab =
-					node->node_bw[ctx].max_ab;
-				bus_dev->node_bw[ctx].max_ab_cl_name =
-					node->node_bw[ctx].max_ab_cl_name;
-			}
-		}
-	}
-}
-
 int msm_bus_commit_data(struct list_head *clist)
 {
 	int ret = 0;
@@ -459,10 +413,8 @@ int msm_bus_commit_data(struct list_head *clist)
 
 	list_for_each_entry(node, clist, link) {
 		/* Aggregate the bus clocks */
-		if (node->node_info->is_fab_dev) {
+		if (node->node_info->is_fab_dev)
 			msm_bus_agg_fab_clks(node);
-			msm_bus_log_fab_max_votes(node);
-		}
 	}
 
 	list_for_each_entry_safe(node, node_tmp, clist, link) {
@@ -813,10 +765,8 @@ static int msm_bus_init_clk(struct device *bus_dev,
 		node_dev->node_qos_clks = devm_kzalloc(bus_dev,
 			(node_dev->num_node_qos_clks * sizeof(struct nodeclk)),
 			GFP_KERNEL);
-		if (!node_dev->node_qos_clks) {
-			dev_err(bus_dev, "Failed to alloc memory for qos clk");
+		if (!node_dev->node_qos_clks)
 			return -ENOMEM;
-		}
 
 		for (i = 0; i < pdata->num_node_qos_clks; i++) {
 			node_dev->node_qos_clks[i].clk =
@@ -1138,12 +1088,6 @@ exit_node_debug:
 	return ret;
 }
 
-static int msm_bus_pm_restore(struct device *dev)
-{
-	return bus_for_each_dev(&msm_bus_type, NULL, NULL,
-			msm_bus_dev_init_qos);
-}
-
 static int msm_bus_free_dev(struct device *dev, void *data)
 {
 	struct msm_bus_node_device_type *bus_node = NULL;
@@ -1163,53 +1107,6 @@ int msm_bus_device_remove(struct platform_device *pdev)
 	bus_for_each_dev(&msm_bus_type, NULL, NULL, msm_bus_free_dev);
 	return 0;
 }
-
-/**
- * msm_bus_panic_callback() - panic notification callback function.
- *              This function is invoked when a kernel panic occurs.
- * @nfb:        Notifier block pointer
- * @event:      Value passed unmodified to notifier function
- * @data:       Pointer passed unmodified to notifier function
- *
- * Return: NOTIFY_OK
- */
-static int msm_bus_panic_callback(struct notifier_block *nfb,
-					unsigned long event, void *data)
-{
-	struct msm_bus_node_device_type *bus_node = NULL;
-	unsigned int ctx;
-
-	list_for_each_entry(bus_node, &fabdev_list, dev_link) {
-		for (ctx = 0; ctx < NUM_CTX; ctx++) {
-			if (bus_node->node_bw[ctx].max_ib_cl_name &&
-				bus_node->node_bw[ctx].max_ib) {
-				pr_err("%s: %s: %s max_ib: %llu: client-name: %s\n",
-				__func__, bus_node->node_info->name,
-				((ctx == ACTIVE_CTX) ? "active" : "sleep"),
-				bus_node->node_bw[ctx].max_ib,
-				bus_node->node_bw[ctx].max_ib_cl_name);
-			}
-		}
-
-		for (ctx = 0; ctx < NUM_CTX; ctx++) {
-			if (bus_node->node_bw[ctx].max_ab_cl_name &&
-				bus_node->node_bw[ctx].max_ab) {
-				pr_err("%s: %s: %s max_ab: %llu: client-name: %s\n",
-				__func__, bus_node->node_info->name,
-				((ctx == ACTIVE_CTX) ? "active" : "sleep"),
-				bus_node->node_bw[ctx].max_ab,
-				bus_node->node_bw[ctx].max_ab_cl_name);
-			}
-		}
-	}
-
-	return NOTIFY_OK;
-}
-
-static struct notifier_block msm_bus_panic_notifier = {
-	.notifier_call = msm_bus_panic_callback,
-	.priority = 1,
-};
 
 static int msm_bus_device_probe(struct platform_device *pdev)
 {
@@ -1233,7 +1130,6 @@ static int msm_bus_device_probe(struct platform_device *pdev)
 
 	for (i = 0; i < pdata->num_devices; i++) {
 		struct device *node_dev = NULL;
-		struct msm_bus_node_device_type *bus_node = NULL;
 
 		node_dev = msm_bus_device_init(&pdata->info[i]);
 
@@ -1260,9 +1156,6 @@ static int msm_bus_device_probe(struct platform_device *pdev)
 					__func__, pdata->info[i].node_info->id);
 				goto exit_device_probe;
 			}
-
-			bus_node = to_msm_bus_node(node_dev);
-			list_add_tail(&bus_node->dev_link, &fabdev_list);
 		}
 	}
 
@@ -1283,9 +1176,6 @@ static int msm_bus_device_probe(struct platform_device *pdev)
 	/* Register the arb layer ops */
 	msm_bus_arb_setops_adhoc(&arb_ops);
 	bus_for_each_dev(&msm_bus_type, NULL, NULL, msm_bus_node_debug);
-
-	atomic_notifier_chain_register(&panic_notifier_list,
-						&msm_bus_panic_notifier);
 
 	devm_kfree(&pdev->dev, pdata->info);
 	devm_kfree(&pdev->dev, pdata);
@@ -1337,13 +1227,8 @@ static struct platform_driver msm_bus_rules_driver = {
 	.remove = msm_bus_device_rules_remove,
 	.driver = {
 		.name = "msm_bus_rules_device",
-		.owner = THIS_MODULE,
 		.of_match_table = rules_match,
 	},
-};
-
-static const struct dev_pm_ops msm_bus_pm_ops = {
-	.restore = msm_bus_pm_restore,
 };
 
 static const struct of_device_id fabric_match[] = {
@@ -1356,9 +1241,7 @@ static struct platform_driver msm_bus_device_driver = {
 	.remove = msm_bus_device_remove,
 	.driver = {
 		.name = "msm_bus_device",
-		.owner = THIS_MODULE,
 		.of_match_table = fabric_match,
-		.pm = &msm_bus_pm_ops,
 	},
 };
 

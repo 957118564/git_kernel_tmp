@@ -29,8 +29,8 @@ struct sk_buff *validate_xmit_xfrm(struct sk_buff *skb, netdev_features_t featur
 	unsigned long flags;
 	struct xfrm_state *x;
 	struct sk_buff *skb2;
-	netdev_features_t esp_features = features;
 	struct softnet_data *sd;
+	netdev_features_t esp_features = features;
 	struct xfrm_offload *xo = xfrm_offload(skb);
 
 	if (!xo)
@@ -55,8 +55,10 @@ struct sk_buff *validate_xmit_xfrm(struct sk_buff *skb, netdev_features_t featur
 
 	if (skb_is_gso(skb)) {
 		struct net_device *dev = skb->dev;
-		if (unlikely(!x->xso.offload_handle || (x->xso.dev != dev))) {
+
+		if (unlikely(x->xso.dev != dev)) {
 			struct sk_buff *segs;
+
 			/* Packet got rerouted, fixup features and segment it. */
 			esp_features = esp_features & ~(NETIF_F_HW_ESP
 							| NETIF_F_GSO_ESP);
@@ -89,10 +91,12 @@ struct sk_buff *validate_xmit_xfrm(struct sk_buff *skb, netdev_features_t featur
 		}
 
 		skb_push(skb, skb->data - skb_mac_header(skb));
+
 		return skb;
 	}
 
 	skb2 = skb;
+
 	do {
 		struct sk_buff *nskb = skb2->next;
 		skb2->next = NULL;
@@ -101,6 +105,7 @@ struct sk_buff *validate_xmit_xfrm(struct sk_buff *skb, netdev_features_t featur
 		xo->flags |= XFRM_DEV_RESUME;
 
 		x->outer_mode->xmit(x, skb2);
+
 		err = x->type_offload->xmit(x, skb2, esp_features);
 		if (!err) {
 			skb2->next = nskb;
@@ -120,9 +125,11 @@ struct sk_buff *validate_xmit_xfrm(struct sk_buff *skb, netdev_features_t featur
 		}
 
 		skb_push(skb2, skb2->data - skb_mac_header(skb2));
+
 skip_push:
 		skb2 = nskb;
 	} while (skb2);
+
 	return skb;
 }
 EXPORT_SYMBOL_GPL(validate_xmit_xfrm);
@@ -140,11 +147,8 @@ int xfrm_dev_state_add(struct net *net, struct xfrm_state *x,
 	if (!x->type_offload)
 		return -EINVAL;
 
-	/* We don't yet support UDP encapsulation, TFC padding and ESN. */
-	if (x->encap || x->tfcpad || (x->props.flags & XFRM_STATE_ESN))
-		return 0;
-
-	if (xuo->flags & ~(XFRM_OFFLOAD_IPV6 | XFRM_OFFLOAD_INBOUND))
+	/* We don't yet support UDP encapsulation and TFC padding. */
+	if (x->encap || x->tfcpad)
 		return -EINVAL;
 
 	dev = dev_get_by_index(net, xuo->ifindex);
@@ -175,13 +179,20 @@ int xfrm_dev_state_add(struct net *net, struct xfrm_state *x,
 		return 0;
 	}
 
+	if (x->props.flags & XFRM_STATE_ESN &&
+	    !dev->xfrmdev_ops->xdo_dev_state_advance_esn) {
+		xso->dev = NULL;
+		dev_put(dev);
+		return -EINVAL;
+	}
+
 	xso->dev = dev;
 	xso->num_exthdrs = 1;
-	/* Don't forward bit that is not implemented */
-	xso->flags = xuo->flags & ~XFRM_OFFLOAD_IPV6;
+	xso->flags = xuo->flags;
 
 	err = dev->xfrmdev_ops->xdo_dev_state_add(x);
 	if (err) {
+		xso->dev = NULL;
 		dev_put(dev);
 		return err;
 	}
@@ -200,14 +211,14 @@ bool xfrm_dev_offload_ok(struct sk_buff *skb, struct xfrm_state *x)
 	if (!x->type_offload || x->encap)
 		return false;
 
-	if ((x->xso.offload_handle && (dev == dst->path->dev)) &&
-	     !dst->child->xfrm && x->type->get_mtu) {
+	if ((!dev || (dev == xfrm_dst_path(dst)->dev)) &&
+	    (!xdst->child->xfrm && x->type->get_mtu)) {
 		mtu = x->type->get_mtu(x, xdst->child_mtu_cached);
 
 		if (skb->len <= mtu)
 			goto ok;
 
-		if (skb_is_gso(skb) && skb_gso_validate_mtu(skb, mtu))
+		if (skb_is_gso(skb) && skb_gso_validate_network_len(skb, mtu))
 			goto ok;
 	}
 
@@ -231,12 +242,12 @@ void xfrm_dev_resume(struct sk_buff *skb)
 
 	rcu_read_lock();
 	txq = netdev_pick_tx(dev, skb, NULL);
-	HARD_TX_LOCK(dev, txq, smp_processor_id());
 
+	HARD_TX_LOCK(dev, txq, smp_processor_id());
 	if (!netif_xmit_frozen_or_stopped(txq))
 		skb = dev_hard_start_xmit(skb, dev, txq, &ret);
-
 	HARD_TX_UNLOCK(dev, txq);
+
 	if (!dev_xmit_complete(ret)) {
 		local_irq_save(flags);
 		sd = this_cpu_ptr(&softnet_data);
@@ -244,11 +255,10 @@ void xfrm_dev_resume(struct sk_buff *skb)
 		raise_softirq_irqoff(NET_TX_SOFTIRQ);
 		local_irq_restore(flags);
 	}
-
 	rcu_read_unlock();
 }
-
 EXPORT_SYMBOL_GPL(xfrm_dev_resume);
+
 void xfrm_dev_backlog(struct softnet_data *sd)
 {
 	struct sk_buff_head *xfrm_backlog = &sd->xfrm_backlog;
@@ -259,6 +269,7 @@ void xfrm_dev_backlog(struct softnet_data *sd)
 		return;
 
 	__skb_queue_head_init(&list);
+
 	spin_lock(&xfrm_backlog->lock);
 	skb_queue_splice_init(xfrm_backlog, &list);
 	spin_unlock(&xfrm_backlog->lock);
@@ -267,33 +278,38 @@ void xfrm_dev_backlog(struct softnet_data *sd)
 		skb = __skb_dequeue(&list);
 		xfrm_dev_resume(skb);
 	}
-}
 
+}
 #endif
 
-static int xfrm_dev_register(struct net_device *dev)
+static int xfrm_api_check(struct net_device *dev)
 {
-	if ((dev->features & NETIF_F_HW_ESP) && !dev->xfrmdev_ops)
-		return NOTIFY_BAD;
+#ifdef CONFIG_XFRM_OFFLOAD
 	if ((dev->features & NETIF_F_HW_ESP_TX_CSUM) &&
 	    !(dev->features & NETIF_F_HW_ESP))
 		return NOTIFY_BAD;
 
+	if ((dev->features & NETIF_F_HW_ESP) &&
+	    (!(dev->xfrmdev_ops &&
+	       dev->xfrmdev_ops->xdo_dev_state_add &&
+	       dev->xfrmdev_ops->xdo_dev_state_delete)))
+		return NOTIFY_BAD;
+#else
+	if (dev->features & (NETIF_F_HW_ESP | NETIF_F_HW_ESP_TX_CSUM))
+		return NOTIFY_BAD;
+#endif
+
 	return NOTIFY_DONE;
+}
+
+static int xfrm_dev_register(struct net_device *dev)
+{
+	return xfrm_api_check(dev);
 }
 
 static int xfrm_dev_feat_change(struct net_device *dev)
 {
-	if ((dev->features & NETIF_F_HW_ESP) && !dev->xfrmdev_ops)
-		return NOTIFY_BAD;
-	else if (!(dev->features & NETIF_F_HW_ESP))
-		dev->xfrmdev_ops = NULL;
-
-	if ((dev->features & NETIF_F_HW_ESP_TX_CSUM) &&
-	    !(dev->features & NETIF_F_HW_ESP))
-		return NOTIFY_BAD;
-
-	return NOTIFY_DONE;
+	return xfrm_api_check(dev);
 }
 
 static int xfrm_dev_down(struct net_device *dev)
@@ -316,7 +332,6 @@ static int xfrm_dev_event(struct notifier_block *this, unsigned long event, void
 		return xfrm_dev_feat_change(dev);
 
 	case NETDEV_DOWN:
-	case NETDEV_UNREGISTER:
 		return xfrm_dev_down(dev);
 	}
 	return NOTIFY_DONE;
@@ -326,7 +341,7 @@ static struct notifier_block xfrm_dev_notifier = {
 	.notifier_call	= xfrm_dev_event,
 };
 
-void __net_init xfrm_dev_init(void)
+void __init xfrm_dev_init(void)
 {
 	register_netdevice_notifier(&xfrm_dev_notifier);
 }

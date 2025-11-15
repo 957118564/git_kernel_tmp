@@ -1,15 +1,4 @@
-/* Copyright (c) 2018, The Linux Foundation. All rights reserved.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 and
- * only version 2 as published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- */
+// SPDX-License-Identifier: GPL-2.0-only
 
 #include <linux/dma-buf.h>
 #include <linux/slab.h>
@@ -17,7 +6,7 @@
 #include <linux/stacktrace.h>
 #include <linux/seq_file.h>
 
-#define DMA_BUF_STACK_DEPTH (16)
+#define DMA_BUF_STACK_DEPTH (32)
 
 struct dma_buf_ref {
 	struct list_head list;
@@ -75,17 +64,25 @@ void dma_buf_ref_mod(struct dma_buf *dmabuf, int nr)
 	struct stack_trace trace = {
 		.nr_entries = 0,
 		.entries = entries,
+#ifdef CONFIG_USER_STACKTRACE_SUPPORT
+		.max_entries = DMA_BUF_STACK_DEPTH/2,
+#else
 		.max_entries = DMA_BUF_STACK_DEPTH,
+#endif
 		.skip = 1
 	};
 	depot_stack_handle_t handle;
 
 	save_stack_trace(&trace);
+#ifdef CONFIG_USER_STACKTRACE_SUPPORT
+	trace.max_entries = DMA_BUF_STACK_DEPTH;
+	save_stack_trace_user(&trace);
+#endif
 	if (trace.nr_entries != 0 &&
 	    trace.entries[trace.nr_entries-1] == ULONG_MAX)
 		trace.nr_entries--;
 
-	handle = depot_save_stack(&trace, GFP_KERNEL);
+	handle = depot_save_stack(&trace, GFP_KERNEL, current->pid);
 	if (!handle)
 		return;
 

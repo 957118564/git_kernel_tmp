@@ -1,8 +1,11 @@
-make[1]: Entering directory '/data/tsinghua/android_kernel/kernel_xiaomi_violet/out'
+make[1]: Entering directory '/data/tsinghua/android_kernel/Xiaomi_Kernel_OpenSource_violet-q-oss/out'
   GEN     ./Makefile
-  HOSTCC  scripts/basic/fixdep
-  HOSTCC  scripts/basic/bin2c
-  HOSTCC  scripts/kconfig/conf.o
-  HOSTCC  scripts/kconfig/zconf.tab.o
-  HOSTLD  scripts/kconfig/conf
 scripts/kconfig/conf  --silentoldconfig Kconfig
+arch/arm64/Makefile:27: ld does not support --fix-cortex-a53-843419; kernel may be susceptible to erratum
+arch/arm64/Makefile:57: Detected assembler with broken .inst; disassembly will be unreliable
+  CHK     include/config/kernel.release
+  UPD     include/config/kernel.release
+Cannot use CONFIG_CC_STACKPROTECTOR_STRONG: -fstack-protector-strong not supported by compiler
+make[1]: *** [/data/tsinghua/android_kernel/Xiaomi_Kernel_OpenSource_violet-q-oss/Makefile:1223: prepare-compiler-check] Error 1
+make[1]: Leaving directory '/data/tsinghua/android_kernel/Xiaomi_Kernel_OpenSource_violet-q-oss/out'
+make: *** [Makefile:146: sub-make] Error 2

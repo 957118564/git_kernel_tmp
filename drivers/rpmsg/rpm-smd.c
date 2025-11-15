@@ -1,14 +1,6 @@
-/* Copyright (c) 2012-2020, The Linux Foundation. All rights reserved.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 and
- * only version 2 as published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Copyright (c) 2012-2019, The Linux Foundation. All rights reserved.
  */
 
 #define pr_fmt(fmt) "%s: " fmt, __func__
@@ -102,6 +94,8 @@ struct msm_rpm_driver_data {
 	uint32_t ch_type;
 	struct smd_channel *ch_info;
 	struct work_struct work;
+	spinlock_t smd_lock_write;
+	spinlock_t smd_lock_read;
 	struct completion smd_open;
 };
 
@@ -212,6 +206,7 @@ enum rpm_msg_fmts {
 };
 
 static struct rb_root tr_root = RB_ROOT;
+static int msm_rpm_send_smd_buffer(char *buf, uint32_t size);
 static uint32_t msm_rpm_get_next_msg_id(void);
 
 static inline uint32_t get_offset_value(uint32_t val, uint32_t offset,
@@ -688,8 +683,11 @@ int msm_rpm_smd_buffer_request(struct msm_rpm_request *cdata,
 		}
 		slp->buf = PTR_ALIGN(&slp->ubuf[0], sizeof(u32));
 		memcpy(slp->buf, buf, size);
-		if (tr_insert(&tr_root, slp))
+		if (tr_insert(&tr_root, slp)) {
 			pr_err("Error updating sleep request\n");
+			kfree(slp);
+			return -EINVAL;
+		}
 	} else {
 		/* handle unsent requests */
 		tr_update(slp, buf);
@@ -706,24 +704,6 @@ int msm_rpm_smd_buffer_request(struct msm_rpm_request *cdata,
 static struct msm_rpm_driver_data msm_rpm_data = {
 	.smd_open = COMPLETION_INITIALIZER(msm_rpm_data.smd_open),
 };
-
-static int trysend_count = 20;
-module_param(trysend_count, int, 0664);
-static int msm_rpm_trysend_smd_buffer(char *buf, uint32_t size)
-{
-	int ret;
-	int count = 0;
-
-	do {
-		ret = rpmsg_trysend(rpm->rpm_channel, buf, size);
-		if (!ret)
-			break;
-		udelay(10);
-		count++;
-	} while (count < trysend_count);
-
-	return ret;
-}
 
 static int msm_rpm_flush_requests(bool print)
 {
@@ -742,8 +722,8 @@ static int msm_rpm_flush_requests(bool print)
 
 		set_msg_id(s->buf, msm_rpm_get_next_msg_id());
 
-		ret = msm_rpm_trysend_smd_buffer(s->buf, get_buf_len(s->buf));
-
+		ret = msm_rpm_send_smd_buffer(s->buf,
+					get_buf_len(s->buf));
 		WARN_ON(ret != 0);
 		trace_rpm_smd_send_sleep_set(get_msg_id(s->buf), type, id);
 
@@ -1202,7 +1182,18 @@ static void msm_rpm_log_request(struct msm_rpm_request *cdata)
 	}
 
 	pos += scnprintf(buf + pos, buflen - pos, "\n");
-	printk(buf);
+	pr_info("request info %s\n", buf);
+}
+
+static int msm_rpm_send_smd_buffer(char *buf, uint32_t size)
+{
+	unsigned long flags;
+	int ret;
+
+	spin_lock_irqsave(&msm_rpm_data.smd_lock_write, flags);
+	ret = rpmsg_send(rpm->rpm_channel, buf, size);
+	spin_unlock_irqrestore(&msm_rpm_data.smd_lock_write, flags);
+	return ret;
 }
 
 static int msm_rpm_send_data(struct msm_rpm_request *cdata,
@@ -1299,7 +1290,7 @@ static int msm_rpm_send_data(struct msm_rpm_request *cdata,
 
 	msm_rpm_add_wait_list(msg_id, noack);
 
-	ret = rpmsg_send(rpm->rpm_channel, &cdata->buf[0], msg_size);
+	ret = msm_rpm_send_smd_buffer(&cdata->buf[0], msg_size);
 
 	if (!ret) {
 		for (i = 0; (i < cdata->write_idx); i++)
@@ -1608,6 +1599,8 @@ static int qcom_smd_rpm_probe(struct rpmsg_device *rpdev)
 
 	mutex_init(&rpm->lock);
 	init_completion(&rpm->ack);
+	spin_lock_init(&msm_rpm_data.smd_lock_write);
+	spin_lock_init(&msm_rpm_data.smd_lock_read);
 
 skip_init:
 	probe_status = of_platform_populate(p, NULL, NULL, &rpdev->dev);

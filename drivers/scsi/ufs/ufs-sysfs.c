@@ -250,6 +250,7 @@ static ssize_t ufs_sysfs_read_desc_param(struct ufs_hba *hba,
 	ret = ufshcd_read_desc_param(hba, desc_id, desc_index,
 				param_offset, desc_buf, param_size);
 	pm_runtime_put_sync(hba->dev);
+
 	if (ret)
 		return -EINVAL;
 	switch (param_size) {
@@ -859,9 +860,9 @@ static ssize_t dyn_cap_needed_attribute_show(struct device *dev,
 	pm_runtime_put_sync(hba->dev);
 	if (ret)
 		return -EINVAL;
+
 	return sprintf(buf, "0x%08X\n", value);
 }
-
 static DEVICE_ATTR_RO(dyn_cap_needed_attribute);
 
 static struct attribute *ufs_sysfs_lun_attributes[] = {

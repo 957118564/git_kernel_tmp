@@ -1,4 +1,5 @@
-/* Copyright (c) 2008-2018, 2020 The Linux Foundation. All rights reserved.
+// SPDX-License-Identifier: GPL-2.0-only
+/* Copyright (c) 2008-2018, 2020, The Linux Foundation. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -11,7 +12,7 @@
  *
  */
 /*
- * SPI driver for Qualcomm MSM platforms
+ * SPI driver for Qualcomm Technologies, Inc. MSM platforms
  *
  */
 
@@ -168,7 +169,7 @@ static inline void msm_spi_free_gpios(struct msm_spi *dd)
 		for (i = 0; i < ARRAY_SIZE(spi_cs_rsrcs); ++i) {
 			if (dd->cs_gpios[i].valid) {
 				gpio_free(dd->cs_gpios[i].gpio_num);
-				dd->cs_gpios[i].valid = 0;
+				dd->cs_gpios[i].valid = false;
 			}
 		}
 	} else {
@@ -198,7 +199,7 @@ static inline int msm_spi_request_cs_gpio(struct msm_spi *dd)
 					dd->cs_gpios[cs_num].gpio_num, rc);
 					return rc;
 				}
-				dd->cs_gpios[cs_num].valid = 1;
+				dd->cs_gpios[cs_num].valid = true;
 			}
 		}
 	}
@@ -213,7 +214,7 @@ static inline void msm_spi_free_cs_gpio(struct msm_spi *dd)
 	if (!dd->pdata->use_pinctrl) {
 		if (dd->cs_gpios[cs_num].valid) {
 			gpio_free(dd->cs_gpios[cs_num].gpio_num);
-			dd->cs_gpios[cs_num].valid = 0;
+			dd->cs_gpios[cs_num].valid = false;
 		}
 	}
 }
@@ -416,7 +417,7 @@ static void msm_spi_calculate_fifo_size(struct msm_spi *dd)
 	if (dd->qup_ver == SPI_QUP_VERSION_NONE) {
 		/* DM mode is not available for this block size */
 		if (dd->input_block_size == 4 || dd->output_block_size == 4)
-			dd->use_dma = 0;
+			dd->use_dma = false;
 
 		if (dd->use_dma) {
 			dd->input_burst_size = max(dd->input_block_size,
@@ -429,7 +430,7 @@ static void msm_spi_calculate_fifo_size(struct msm_spi *dd)
 	return;
 
 fifo_size_err:
-	dd->use_dma = 0;
+	dd->use_dma = false;
 	pr_err("%s: invalid FIFO size, SPI_IO_MODES=0x%x\n", __func__, spi_iom);
 }
 
@@ -1214,7 +1215,7 @@ msm_spi_use_dma(struct msm_spi *dd, struct spi_transfer *tr, u8 bpw)
 
 		if (tr->tx_buf) {
 			if (!IS_ALIGNED((size_t)tr->tx_buf, cache_line))
-				return 0;
+				return false;
 		}
 		if (tr->rx_buf) {
 			if (!IS_ALIGNED((size_t)tr->rx_buf, cache_line))
@@ -1647,7 +1648,7 @@ static int msm_spi_transfer_one(struct spi_master *master,
 	mutex_lock(&dd->core_lock);
 
 	spin_lock_irqsave(&dd->queue_lock, flags);
-	dd->transfer_pending = 1;
+	dd->transfer_pending = true;
 	spin_unlock_irqrestore(&dd->queue_lock, flags);
 	/*
 	 * get local resources for each transfer to ensure we're in a good
@@ -1681,7 +1682,7 @@ static int msm_spi_transfer_one(struct spi_master *master,
 			msm_spi_process_transfer(dd);
 
 	spin_lock_irqsave(&dd->queue_lock, flags);
-	dd->transfer_pending = 0;
+	dd->transfer_pending = false;
 	spin_unlock_irqrestore(&dd->queue_lock, flags);
 
 	/*
@@ -1703,82 +1704,28 @@ static int msm_spi_transfer_one(struct spi_master *master,
 	return status_error;
 }
 
-static int msm_spi_pm_get_sync(struct device *dev)
+static int msm_spi_prepare_transfer_hardware(struct spi_master *master)
 {
-	int ret;
+	struct msm_spi	*dd = spi_master_get_devdata(master);
+	int resume_state = 0;
+
+	resume_state = pm_runtime_get_sync(dd->dev);
+	if (resume_state < 0)
+		goto spi_finalize;
 
 	/*
 	 * Counter-part of system-suspend when runtime-pm is not enabled.
 	 * This way, resume can be left empty and device will be put in
 	 * active mode only if client requests anything on the bus
 	 */
-	if (!pm_runtime_enabled(dev)) {
-		dev_info(dev, "%s: pm_runtime not enabled\n", __func__);
-		ret = msm_spi_pm_resume_runtime(dev);
-	} else {
-		ret = pm_runtime_get_sync(dev);
-	}
-
-	return ret;
-}
-
-static int msm_spi_pm_put_sync(struct device *dev)
-{
-	int ret = 0;
-
-	if (!pm_runtime_enabled(dev)) {
-		dev_info(dev, "%s: pm_runtime not enabled\n", __func__);
-		ret = msm_spi_pm_suspend_runtime(dev);
-	} else {
-		pm_runtime_mark_last_busy(dev);
-		pm_runtime_put_autosuspend(dev);
-	}
-
-	return ret;
-}
-
-static int msm_spi_prepare_message(struct spi_master *master,
-					struct spi_message *spi_msg)
-{
-	struct msm_spi *dd = spi_master_get_devdata(master);
-	int resume_state;
-
-	resume_state = msm_spi_pm_get_sync(dd->dev);
+	if (!pm_runtime_enabled(dd->dev))
+		resume_state = msm_spi_pm_resume_runtime(dd->dev);
 	if (resume_state < 0)
-		return resume_state;
-
-	return 0;
-}
-
-static int msm_spi_unprepare_message(struct spi_master *master,
-					struct spi_message *spi_msg)
-{
-	struct msm_spi *dd = spi_master_get_devdata(master);
-	int ret;
-
-	ret = msm_spi_pm_put_sync(dd->dev);
-	if (ret < 0)
-		return ret;
-
-	return 0;
-}
-
-static int msm_spi_prepare_transfer_hardware(struct spi_master *master)
-{
-	struct msm_spi *dd = spi_master_get_devdata(master);
-	int resume_state;
-
-	if (!dd->pdata->shared_ee) {
-		resume_state = msm_spi_pm_get_sync(dd->dev);
-		if (resume_state < 0)
-			goto spi_finalize;
-
-		if (dd->suspended) {
-			resume_state = -EBUSY;
-			goto spi_finalize;
-		}
+		goto spi_finalize;
+	if (dd->suspended) {
+		resume_state = -EBUSY;
+		goto spi_finalize;
 	}
-
 	return 0;
 
 spi_finalize:
@@ -1789,14 +1736,9 @@ spi_finalize:
 static int msm_spi_unprepare_transfer_hardware(struct spi_master *master)
 {
 	struct msm_spi	*dd = spi_master_get_devdata(master);
-	int ret;
 
-	if (!dd->pdata->shared_ee) {
-		ret = msm_spi_pm_put_sync(dd->dev);
-		if (ret < 0)
-			return ret;
-	}
-
+	pm_runtime_mark_last_busy(dd->dev);
+	pm_runtime_put_autosuspend(dd->dev);
 	return 0;
 }
 
@@ -1925,7 +1867,7 @@ static int debugfs_iomem_x32_get(void *data, u64 *val)
 	return 0;
 }
 
-DEFINE_SIMPLE_ATTRIBUTE(fops_iomem_x32, debugfs_iomem_x32_get,
+DEFINE_DEBUGFS_ATTRIBUTE(fops_iomem_x32, debugfs_iomem_x32_get,
 			debugfs_iomem_x32_set, "0x%08llx\n");
 
 static void spi_debugfs_init(struct msm_spi *dd)
@@ -1967,13 +1909,13 @@ static void spi_debugfs_exit(struct msm_spi *dd) {}
 #endif
 
 /* ===Device attributes begin=== */
-static ssize_t show_stats(struct device *dev, struct device_attribute *attr,
+static ssize_t stats_show(struct device *dev, struct device_attribute *attr,
 			  char *buf)
 {
 	struct spi_master *master = dev_get_drvdata(dev);
 	struct msm_spi *dd =  spi_master_get_devdata(master);
 
-	return snprintf(buf, PAGE_SIZE,
+	return scnprintf(buf, PAGE_SIZE,
 			"Device       %s\n"
 			"rx fifo_size = %d spi words\n"
 			"tx fifo_size = %d spi words\n"
@@ -2007,7 +1949,7 @@ static ssize_t show_stats(struct device *dev, struct device_attribute *attr,
 }
 
 /* Reset statistics on write */
-static ssize_t set_stats(struct device *dev, struct device_attribute *attr,
+static ssize_t stats_store(struct device *dev, struct device_attribute *attr,
 			 const char *buf, size_t count)
 {
 	struct msm_spi *dd = dev_get_drvdata(dev);
@@ -2017,7 +1959,7 @@ static ssize_t set_stats(struct device *dev, struct device_attribute *attr,
 	return count;
 }
 
-static DEVICE_ATTR(stats, 0644, show_stats, set_stats);
+static DEVICE_ATTR_RW(stats);
 
 static struct attribute *dev_attrs[] = {
 	&dev_attr_stats.attr,
@@ -2088,7 +2030,7 @@ static int msm_spi_bam_pipe_init(struct msm_spi *dd,
 	}
 	pipe_conf->options = SPS_O_EOT | SPS_O_AUTO_ENABLE;
 	pipe_conf->desc.size = SPI_BAM_MAX_DESC_NUM * sizeof(struct sps_iovec);
-	pipe_conf->desc.base = dma_alloc_coherent(dd->dev,
+	pipe_conf->desc.base = dma_zalloc_coherent(dd->dev,
 				pipe_conf->desc.size,
 				&pipe_conf->desc.phys_base,
 				GFP_KERNEL);
@@ -2292,15 +2234,11 @@ static struct msm_spi_platform_data *msm_spi_dt_to_pdata(
 			&pdata->rt_priority,		 DT_OPT,  DT_BOOL,  0},
 		{"qcom,shared",
 			&pdata->is_shared,		 DT_OPT,  DT_BOOL,  0},
-		{"qcom,shared_ee",
-			&pdata->shared_ee,		 DT_OPT,  DT_BOOL,  0},
 		{NULL,  NULL,                            0,       0,        0},
 		};
 
-		if (msm_spi_dt_to_pdata_populate(pdev, pdata, map)) {
-			devm_kfree(&pdev->dev, pdata);
+		if (msm_spi_dt_to_pdata_populate(pdev, pdata, map))
 			return NULL;
-		}
 	}
 
 	if (pdata->use_bam) {
@@ -2443,7 +2381,7 @@ static int init_resources(struct platform_device *pdev)
 			dev_err(&pdev->dev,
 				"%s: failed to init DMA. Disabling DMA mode\n",
 				__func__);
-			dd->use_dma = 0;
+			dd->use_dma = false;
 		}
 	}
 
@@ -2466,7 +2404,7 @@ static int init_resources(struct platform_device *pdev)
 	clk_enabled = 0;
 	pclk_enabled = 0;
 
-	dd->transfer_pending = 0;
+	dd->transfer_pending = false;
 	dd->tx_mode = SPI_MODE_NONE;
 	dd->rx_mode = SPI_MODE_NONE;
 
@@ -2562,7 +2500,7 @@ static int msm_spi_probe(struct platform_device *pdev)
 	}
 
 	for (i = 0; i < ARRAY_SIZE(spi_cs_rsrcs); ++i)
-		dd->cs_gpios[i].valid = 0;
+		dd->cs_gpios[i].valid = false;
 
 	dd->pdata = pdata;
 	resource = platform_get_resource(pdev, IORESOURCE_MEM, 0);
@@ -2583,7 +2521,7 @@ static int msm_spi_probe(struct platform_device *pdev)
 				dev_warn(&pdev->dev,
 					"%s: DM mode not supported\n",
 					__func__);
-				dd->use_dma = 0;
+				dd->use_dma = false;
 				goto skip_dma_resources;
 			}
 		}
@@ -2597,7 +2535,7 @@ static int msm_spi_probe(struct platform_device *pdev)
 					__func__);
 			goto skip_dma_resources;
 		}
-		dd->use_dma = 1;
+		dd->use_dma = true;
 	}
 
 	spi_dma_mask(&pdev->dev);
@@ -2619,17 +2557,11 @@ skip_dma_resources:
 		goto err_probe_reqmem;
 	}
 
-	/* This property is required for Dual EE use case of spi */
-	if (dd->pdata->shared_ee) {
-		master->prepare_message = msm_spi_prepare_message;
-		master->unprepare_message = msm_spi_unprepare_message;
-	}
-
 	pm_runtime_set_autosuspend_delay(&pdev->dev, MSEC_PER_SEC);
 	pm_runtime_use_autosuspend(&pdev->dev);
 	pm_runtime_enable(&pdev->dev);
 
-	dd->suspended = 1;
+	dd->suspended = true;
 	rc = spi_register_master(master);
 	if (rc)
 		goto err_probe_reg_master;
@@ -2676,7 +2608,7 @@ static int msm_spi_pm_suspend_runtime(struct device *device)
 	 * suspending
 	 */
 	spin_lock_irqsave(&dd->queue_lock, flags);
-	dd->suspended = 1;
+	dd->suspended = true;
 	spin_unlock_irqrestore(&dd->queue_lock, flags);
 
 	/* Wait for transactions to end, or time out */
@@ -2736,7 +2668,7 @@ static int msm_spi_pm_resume_runtime(struct device *device)
 		msm_spi_bam_pipe_connect(dd, &dd->bam.cons,
 				&dd->bam.cons.config);
 	}
-	dd->suspended = 0;
+	dd->suspended = false;
 
 resume_exit:
 	return 0;
@@ -2823,7 +2755,6 @@ static const struct dev_pm_ops msm_spi_dev_pm_ops = {
 static struct platform_driver msm_spi_driver = {
 	.driver		= {
 		.name	= SPI_DRV_NAME,
-		.owner	= THIS_MODULE,
 		.pm		= &msm_spi_dev_pm_ops,
 		.of_match_table = msm_spi_dt_match,
 	},

@@ -1,54 +1,20 @@
-/* Copyright (c) 2013-2019, The Linux Foundation. All rights reserved.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 and
- * only version 2 as published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
+/* SPDX-License-Identifier: GPL-2.0-only */
+/*
+ * Copyright (c) 2013-2019, The Linux Foundation. All rights reserved.
  */
 
-#define trace_adreno_cmdbatch_fault(...) {}
-#define trace_adreno_cmdbatch_queued(...) {}
-#define trace_adreno_cmdbatch_recovery(...) {}
-#define trace_adreno_cmdbatch_retired(...) {}
-#define trace_adreno_cmdbatch_submitted(...) {}
-#define trace_adreno_cmdbatch_sync(...) {}
-#define trace_adreno_drawctxt_invalidate(...) {}
-#define trace_adreno_drawctxt_sleep(...) {}
-#define trace_adreno_drawctxt_switch(...) {}
-#define trace_adreno_drawctxt_wait_done(...) {}
-#define trace_adreno_drawctxt_wait_start(...) {}
-#define trace_adreno_drawctxt_wake(...) {}
-#define trace_adreno_gpu_fault(...) {}
-#define trace_adreno_hw_preempt_comp_to_clear(...) {}
-#define trace_adreno_hw_preempt_token_submit(...) {}
-#define trace_adreno_ifpc_count(...) {}
-#define trace_adreno_preempt_done(...) {}
-#define trace_adreno_preempt_trigger(...) {}
-#define trace_adreno_sp_tp(...) {}
-#define trace_dispatch_queue_context(...) {}
-#define trace_kgsl_a3xx_irq_status(...) {}
-#define trace_kgsl_a4xx_irq_status(...) {}
-#define trace_kgsl_a5xx_irq_status(...) {}
-
-#if 0
 #if !defined(_ADRENO_TRACE_H) || defined(TRACE_HEADER_MULTI_READ)
 #define _ADRENO_TRACE_H
 
 #undef TRACE_SYSTEM
 #define TRACE_SYSTEM kgsl
 #undef TRACE_INCLUDE_PATH
-#define TRACE_INCLUDE_PATH ../../drivers/gpu/msm/
+#define TRACE_INCLUDE_PATH .
 #undef TRACE_INCLUDE_FILE
 #define TRACE_INCLUDE_FILE adreno_trace
 
 #include <linux/tracepoint.h>
 #include "adreno_a3xx.h"
-#include "adreno_a4xx.h"
 #include "adreno_a5xx.h"
 
 TRACE_EVENT(adreno_cmdbatch_queued,
@@ -390,7 +356,7 @@ TRACE_EVENT(adreno_sp_tp,
 	),
 
 	TP_printk(
-		"func=%pf", (void *) __entry->ip
+		"func=%pS", (void *) __entry->ip
 	)
 );
 
@@ -418,33 +384,6 @@ TRACE_EVENT(kgsl_a3xx_irq_status,
 		__get_str(device_name),
 		__entry->status ? __print_flags(__entry->status, "|",
 			A3XX_IRQ_FLAGS) : "None"
-	)
-);
-
-/*
- * Tracepoint for a4xx irq. Includes status info
- */
-TRACE_EVENT(kgsl_a4xx_irq_status,
-
-	TP_PROTO(struct adreno_device *adreno_dev, unsigned int status),
-
-	TP_ARGS(adreno_dev, status),
-
-	TP_STRUCT__entry(
-		__string(device_name, adreno_dev->dev.name)
-		__field(unsigned int, status)
-	),
-
-	TP_fast_assign(
-		__assign_str(device_name, adreno_dev->dev.name);
-		__entry->status = status;
-	),
-
-	TP_printk(
-		"d_name=%s status=%s",
-		__get_str(device_name),
-		__entry->status ? __print_flags(__entry->status, "|",
-			A4XX_IRQ_FLAGS) : "None"
 	)
 );
 
@@ -651,4 +590,3 @@ TRACE_EVENT(adreno_ifpc_count,
 
 /* This part must be outside protection */
 #include <trace/define_trace.h>
-#endif
