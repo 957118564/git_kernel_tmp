@@ -5,6 +5,7 @@
  *  Copyright (C) 2012  Amit Daniel <amit.kachhap@linaro.org>
  *
  *  Copyright (C) 2014  Viresh Kumar <viresh.kumar@linaro.org>
+ *  Copyright (c) 2022  Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
  *  This program is free software; you can redistribute it and/or modify
@@ -34,8 +35,6 @@
 #include <linux/of_device.h>
 
 #include <trace/events/thermal.h>
-
-#define USE_LMH_DEV    0
 
 /*
  * Cooling state <-> CPUFreq frequency
@@ -156,6 +155,7 @@ static int cpufreq_thermal_notifier(struct notifier_block *nb,
 		if (clipped_freq > cpufreq_cdev->clipped_freq)
 			clipped_freq = cpufreq_cdev->clipped_freq;
 	}
+
 	cpufreq_verify_within_limits(policy, floor_freq, clipped_freq);
 	mutex_unlock(&cooling_list_lock);
 
@@ -386,7 +386,7 @@ static int cpufreq_set_min_state(struct thermal_cooling_device *cdev,
 	unsigned int floor_freq;
 
 	if (state > cpufreq_cdev->max_level)
-		state = cpufreq_cdev->max_level;
+		return -EINVAL;
 
 	if (cpufreq_cdev->cpufreq_floor_state == state)
 		return 0;
@@ -441,18 +441,10 @@ static int cpufreq_set_cur_state(struct thermal_cooling_device *cdev,
 	 * can handle the CPU freq mitigation, if not, notify cpufreq
 	 * framework.
 	 */
-	if (USE_LMH_DEV && cpufreq_cdev->plat_ops &&
-		cpufreq_cdev->plat_ops->ceil_limit) {
-		cpufreq_cdev->plat_ops->ceil_limit(cpufreq_cdev->policy->cpu,
-							clip_freq);
-		get_online_cpus();
-		cpufreq_update_policy(cpufreq_cdev->policy->cpu);
-		put_online_cpus();
-	} else {
-		get_online_cpus();
-		cpufreq_update_policy(cpufreq_cdev->policy->cpu);
-		put_online_cpus();
-	}
+	get_online_cpus();
+	cpufreq_update_policy(cpufreq_cdev->policy->cpu);
+	put_online_cpus();
+
 	return 0;
 }
 

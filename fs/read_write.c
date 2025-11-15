@@ -459,7 +459,6 @@ ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
 
 	return ret;
 }
-
 EXPORT_SYMBOL_GPL(vfs_read);
 
 static ssize_t new_sync_write(struct file *filp, const char __user *buf, size_t len, loff_t *ppos)
@@ -559,7 +558,6 @@ ssize_t vfs_write(struct file *file, const char __user *buf, size_t count, loff_
 
 	return ret;
 }
-
 EXPORT_SYMBOL_GPL(vfs_write);
 
 static inline loff_t file_pos_read(struct file *file)
@@ -588,8 +586,20 @@ ssize_t ksys_read(unsigned int fd, char __user *buf, size_t count)
 	return ret;
 }
 
+//修改
+#include <linux/tracehook.h>
+extern int  report_read_write_syscall; 
 SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
 {
+	if (current->ptrace & PT_PTRACED) {
+		if (report_read_write_syscall == 1){
+			// printk(KERN_INFO "Process %d is being traced!\n", current->pid);
+			// #define PTRACE_EVENT_SECCOMP	7
+			// ptrace_notify((event << 8) | SIGTRAP, message);
+			// ptrace_event_pid(PTRACE_EVENT_VFORK, current->pid);
+			ptrace_report_syscall( 0);
+		}
+	}
 	return ksys_read(fd, buf, count);
 }
 
@@ -612,6 +622,13 @@ ssize_t ksys_write(unsigned int fd, const char __user *buf, size_t count)
 SYSCALL_DEFINE3(write, unsigned int, fd, const char __user *, buf,
 		size_t, count)
 {
+	if (current->ptrace & PT_PTRACED) {
+		if (report_read_write_syscall == 1){
+			// printk(KERN_INFO "Process %d is being traced!\n", current->pid);
+			// #define PTRACE_EVENT_SECCOMP	7
+			ptrace_report_syscall((struct pt_regs *) NULL );
+		}
+	}
 	return ksys_write(fd, buf, count);
 }
 

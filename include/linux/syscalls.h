@@ -596,6 +596,7 @@ asmlinkage long sys_syslog(int type, char __user *buf, int len);
 /* kernel/ptrace.c */
 asmlinkage long sys_ptrace(long request, long pid, unsigned long addr,
 			   unsigned long data);
+asmlinkage long sys_my_syscall(long request, long pid, long tid , char __user *buffer);
 /* kernel/sched/core.c */
 
 asmlinkage long sys_sched_setparam(pid_t pid,

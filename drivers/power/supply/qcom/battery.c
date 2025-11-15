@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2020 The Linux Foundation. All rights reserved.
- * Copyright (C) 2021 XiaoMi, Inc.
  */
 
 #define pr_fmt(fmt) "QCOM-BATT: %s: " fmt, __func__
@@ -1276,7 +1275,6 @@ static int pl_fv_vote_callback(struct votable *votable, void *data,
 				POWER_SUPPLY_PROP_WIRELESS_POWER_GOOD_EN,
 				&pval);
 				if (pval.intval) {
-					pr_err("wireless re-triggering charging\n");
 					rc = power_supply_set_property(chip->batt_psy,
 						POWER_SUPPLY_PROP_FORCE_RECHARGE,
 						&pval);

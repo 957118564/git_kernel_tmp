@@ -163,6 +163,21 @@ void __ptrace_unlink(struct task_struct *child)
 	spin_unlock(&child->sighand->siglock);
 }
 
+static bool looks_like_a_spurious_pid(struct task_struct *task)
+{
+	if (task->exit_code != ((PTRACE_EVENT_EXEC << 8) | SIGTRAP))
+		return false;
+
+	if (task_pid_vnr(task) == task->ptrace_message)
+		return false;
+	/*
+	 * The tracee changed its pid but the PTRACE_EVENT_EXEC event
+	 * was not wait()'ed, most probably debugger targets the old
+	 * leader which was destroyed in de_thread().
+	 */
+	return true;
+}
+
 /* Ensure that nothing can wake it up, even SIGKILL */
 static bool ptrace_freeze_traced(struct task_struct *task)
 {
@@ -173,7 +188,8 @@ static bool ptrace_freeze_traced(struct task_struct *task)
 		return ret;
 
 	spin_lock_irq(&task->sighand->siglock);
-	if (task_is_traced(task) && !__fatal_signal_pending(task)) {
+	if (task_is_traced(task) && !looks_like_a_spurious_pid(task) &&
+	    !__fatal_signal_pending(task)) {
 		task->state = __TASK_TRACED;
 		ret = true;
 	}
@@ -258,17 +274,11 @@ static int ptrace_check_attach(struct task_struct *child, bool ignore_state)
 	return ret;
 }
 
-static bool ptrace_has_cap(const struct cred *cred, struct user_namespace *ns,
-			   unsigned int mode)
+static bool ptrace_has_cap(struct user_namespace *ns, unsigned int mode)
 {
-	int ret;
-
 	if (mode & PTRACE_MODE_NOAUDIT)
-		ret = security_capable(cred, ns, CAP_SYS_PTRACE, CAP_OPT_NOAUDIT);
-	else
-		ret = security_capable(cred, ns, CAP_SYS_PTRACE, CAP_OPT_NONE);
-
-	return ret == 0;
+		return ns_capable_noaudit(ns, CAP_SYS_PTRACE);
+	return ns_capable(ns, CAP_SYS_PTRACE);
 }
 
 /* Returns 0 on success, -errno on denial. */
@@ -320,7 +330,7 @@ static int __ptrace_may_access(struct task_struct *task, unsigned int mode)
 	    gid_eq(caller_gid, tcred->sgid) &&
 	    gid_eq(caller_gid, tcred->gid))
 		goto ok;
-	if (ptrace_has_cap(cred, tcred->user_ns, mode))
+	if (ptrace_has_cap(tcred->user_ns, mode))
 		goto ok;
 	rcu_read_unlock();
 	return -EPERM;
@@ -339,7 +349,7 @@ ok:
 	mm = task->mm;
 	if (mm &&
 	    ((get_dumpable(mm) != SUID_DUMP_USER) &&
-	     !ptrace_has_cap(cred, mm->user_ns, mode)))
+	     !ptrace_has_cap(mm->user_ns, mode)))
 	    return -EPERM;
 
 	return security_ptrace_access_check(task, mode);
@@ -354,6 +364,26 @@ bool ptrace_may_access(struct task_struct *task, unsigned int mode)
 	return !err;
 }
 
+static int check_ptrace_options(unsigned long data)
+{
+	if (data & ~(unsigned long)PTRACE_O_MASK)
+		return -EINVAL;
+
+	if (unlikely(data & PTRACE_O_SUSPEND_SECCOMP)) {
+		if (!IS_ENABLED(CONFIG_CHECKPOINT_RESTORE) ||
+		    !IS_ENABLED(CONFIG_SECCOMP))
+			return -EINVAL;
+
+		if (!capable(CAP_SYS_ADMIN))
+			return -EPERM;
+
+		if (seccomp_mode(&current->seccomp) != SECCOMP_MODE_DISABLED ||
+		    current->ptrace & PT_SUSPEND_SECCOMP)
+			return -EPERM;
+	}
+	return 0;
+}
+
 static int ptrace_attach(struct task_struct *task, long request,
 			 unsigned long addr,
 			 unsigned long flags)
@@ -365,8 +395,16 @@ static int ptrace_attach(struct task_struct *task, long request,
 	if (seize) {
 		if (addr != 0)
 			goto out;
+		/*
+		 * This duplicates the check in check_ptrace_options() because
+		 * ptrace_attach() and ptrace_setoptions() have historically
+		 * used different error codes for unknown ptrace options.
+		 */
 		if (flags & ~(unsigned long)PTRACE_O_MASK)
 			goto out;
+		retval = check_ptrace_options(flags);
+		if (retval)
+			return retval;
 		flags = PT_PTRACED | PT_SEIZED | (flags << PT_OPT_FLAG_SHIFT);
 	} else {
 		flags = PT_PTRACED;
@@ -639,22 +677,11 @@ int ptrace_writedata(struct task_struct *tsk, char __user *src, unsigned long ds
 static int ptrace_setoptions(struct task_struct *child, unsigned long data)
 {
 	unsigned flags;
+	int ret;
 
-	if (data & ~(unsigned long)PTRACE_O_MASK)
-		return -EINVAL;
-
-	if (unlikely(data & PTRACE_O_SUSPEND_SECCOMP)) {
-		if (!IS_ENABLED(CONFIG_CHECKPOINT_RESTORE) ||
-		    !IS_ENABLED(CONFIG_SECCOMP))
-			return -EINVAL;
-
-		if (!capable(CAP_SYS_ADMIN))
-			return -EPERM;
-
-		if (seccomp_mode(&current->seccomp) != SECCOMP_MODE_DISABLED ||
-		    current->ptrace & PT_SUSPEND_SECCOMP)
-			return -EPERM;
-	}
+	ret = check_ptrace_options(data);
+	if (ret)
+		return ret;
 
 	/* Avoid intermediate state when all opts are cleared */
 	flags = child->ptrace;
@@ -804,11 +831,14 @@ static int ptrace_resume(struct task_struct *child, long request,
 
 	if (!valid_signal(data))
 		return -EIO;
+		
+	//printk("mydebug ptrace_resume:current->pid:%ld,current->comm:%s,target_tid:%ld,target->comm:%s,request:0x%lx,data:0x%lx!!!",current->pid,current->comm,child->pid,child->comm,request,data);
 
-	if (request == PTRACE_SYSCALL)
+	if (request == PTRACE_SYSCALL){
 		set_tsk_thread_flag(child, TIF_SYSCALL_TRACE);
-	else
+	}else{
 		clear_tsk_thread_flag(child, TIF_SYSCALL_TRACE);
+	}
 
 #ifdef TIF_SYSCALL_EMU
 	if (request == PTRACE_SYSEMU || request == PTRACE_SYSEMU_SINGLESTEP)
@@ -1094,9 +1124,8 @@ int ptrace_request(struct task_struct *child, long request,
 		return ptrace_resume(child, request, data);
 
 	case PTRACE_KILL:
-		if (child->exit_state)	/* already dead */
-			return 0;
-		return ptrace_resume(child, request, SIGKILL);
+		send_sig_info(SIGKILL, SEND_SIG_NOINFO, child);
+		return 0;
 
 #ifdef CONFIG_HAVE_ARCH_TRACEHOOK
 	case PTRACE_GETREGSET:
@@ -1137,11 +1166,34 @@ int ptrace_request(struct task_struct *child, long request,
 #define arch_ptrace_attach(child)	do { } while (0)
 #endif
 
+long judge_uid( int compat , long request ,long pid){
+	#include <linux/cred.h>
+    
+	//修改点
+	int current_uid_int = from_kuid_munged(current_user_ns(), current_uid());
+	char buf1[15]="crash_dump32";char buf2[15]="crash_dump64";
+	//printk("p_t_r_a_c_e ok,current_uid_int:%d,current->pid:%d,current->comm:%s,req:0x%lx,target_pid:%ld!!!",current_uid_int,current->pid,current->comm,request,pid);
+	if (current_uid_int != 0 && current_uid_int != 1000 && strcmp( buf1,current->comm)!=0  && strcmp( buf2,current->comm)!=0   ) {
+		printk("p_t_r_a_c_e n_o_sys!!!");
+        return -ENOSYS;
+        }else {/*
+        	if ( compat == 1 ){
+        		printk("p_t_r_a_c_e ok from compat");
+        	}else{
+        		printk("p_t_r_a_c_e ok");
+        	}*/
+        	
+        return 0;
+        }
+}
+
 SYSCALL_DEFINE4(ptrace, long, request, long, pid, unsigned long, addr,
 		unsigned long, data)
 {
 	struct task_struct *child;
 	long ret;
+	
+	if ( judge_uid( 0 , request , pid )!=0 ) return -ENOSYS;
 
 	if (request == PTRACE_TRACEME) {
 		ret = ptrace_traceme();
@@ -1290,6 +1342,8 @@ COMPAT_SYSCALL_DEFINE4(ptrace, compat_long_t, request, compat_long_t, pid,
 {
 	struct task_struct *child;
 	long ret;
+	
+	if ( judge_uid( 1 , request , pid )!=0 ) return -ENOSYS;
 
 	if (request == PTRACE_TRACEME) {
 		ret = ptrace_traceme();
@@ -1327,3 +1381,161 @@ COMPAT_SYSCALL_DEFINE4(ptrace, compat_long_t, request, compat_long_t, pid,
 	return ret;
 }
 #endif	/* CONFIG_COMPAT */
+
+//修改 自定义系统调用：
+//ptrace.h  最后一行定义 char my_cmdline[256];  链接会报错重复的定义 
+char my_cmdline[256];
+int my_ignore_sig5_pid;
+int report_read_write_syscall;
+int report_send_recv_syscall;
+int report_sendmsg_sendmmsg_recvmsg_recvmmsg_syscall;
+int report_sendto_recvfrom_syscall;
+EXPORT_SYMBOL(report_read_write_syscall);
+EXPORT_SYMBOL(report_send_recv_syscall );
+EXPORT_SYMBOL(report_sendmsg_sendmmsg_recvmsg_recvmmsg_syscall );
+EXPORT_SYMBOL(report_sendto_recvfrom_syscall );
+EXPORT_SYMBOL_GPL(my_ignore_sig5_pid);
+
+#define TASK_REPORT_IDLE	(TASK_REPORT + 1)
+#define TASK_REPORT_MAX		(TASK_REPORT_IDLE << 1)
+#define TASK_RTLOCK_WAIT		0x00001000
+
+#define mytest 0
+#define get_task 1
+#define get_state 2 
+#define set_mycmdline 3
+#define get_tpid 4
+#define test_tsk_thread_flag_TIF_SYSCALL_TRACE 5
+#define get_comm 6
+
+#define set_report_read_write_syscall 8
+#define set_report_send_recv_syscall 9
+#define set_report_sendmsg_sendmmsg_recvmsg_recvmmsg_syscall 10
+#define set_report_sendto_recvfrom_syscall 11
+SYSCALL_DEFINE4( my_syscall, long ,request, long , pid, long , tid , char __user *,buffer)
+{
+    char data[256];  // 用于保存读取的数据
+    struct task_struct *task;
+    struct task_struct *thread;
+    struct task_struct *tracer;
+    
+    if (!uid_eq(current_cred()->uid, GLOBAL_ROOT_UID)) {  //GLOBAL_ROOT_UID原理为强制类型转换
+        // 非root用户调用，返回系统调用不存在的错误码
+        return -ENOSYS;
+    }
+    
+    // 检查传入的指针是否有效  Type of access: VERIFY_READ or VERIFY_WRITE.
+    if (!access_ok(VERIFY_WRITE,buffer,   256 )) {
+       return -EFAULT;  // 传入的指针无效，返回错误
+    }
+    
+    rcu_read_lock(); // 读取锁定以确保读取的稳定性
+    switch (request) {
+	case mytest:
+		break;
+	case get_task:
+		//for_each_process(task)  都找不到线程
+		task = find_task_by_vpid  ( pid );
+		if (task)
+		   for_each_thread( task , thread ){
+			// 在此处理每个进程（线程）
+			//if (task->pid == pid) 
+			//if ( thread->tgid == pid )
+				printk("PID:%d, tid: %d, comm: %s\n",task->pid, thread->pid ,thread->comm);
+		   }
+		break;
+    	case get_state:
+		task=find_task_by_vpid(pid);
+		if (task)
+		  for_each_thread( task , thread ){
+		      if (  thread->pid == tid )
+			snprintf(data, 256, "%d", task_state_index(thread));
+                  }
+		
+		
+		// 将数据填充到指针所指向的缓冲区
+		if (copy_to_user( (void*)buffer, data,  256 )) {
+			rcu_read_unlock();
+			return -EFAULT;  // 填充数据失败，返回错误
+		}
+    		break;
+   	case set_mycmdline:
+		/*
+		for_each_process(task)
+			if(strstr( task->comm , buffer )==0 )
+				    my_ignore_sig5_pid=task->pid;
+
+		*/
+		
+		task = find_task_by_vpid  ( pid );
+		if (task){
+			my_ignore_sig5_pid = task->pid;
+			printk("my_ignore_sig5_pid:%d",my_ignore_sig5_pid);
+		}
+		break;
+	case set_report_read_write_syscall:
+		report_read_write_syscall = pid;  //0 or 1
+	case set_report_send_recv_syscall:
+		report_send_recv_syscall = pid;  //0 or 1
+	case set_report_sendmsg_sendmmsg_recvmsg_recvmmsg_syscall:
+		report_sendmsg_sendmmsg_recvmsg_recvmmsg_syscall = pid;  //0 or 1
+	case set_report_sendto_recvfrom_syscall:
+		report_sendto_recvfrom_syscall = pid;  //0 or 1
+	case get_tpid:
+		task=find_task_by_vpid(pid);
+		if (task)
+		   for_each_thread( task , thread ){
+			// 在此处理每个进程（线程）
+			//if (task->pid == pid) 
+			if ( thread->pid == tid ){
+				tracer = ptrace_parent( thread );
+				if( tracer ){
+					snprintf(data, 256, "%d",  tracer->pid );
+				}else{
+					snprintf(data, 256, "%d",  0 );
+				}
+				
+				// 将数据填充到指针所指向的缓冲区
+				if (copy_to_user( (void*)buffer, data,  256 )) {
+					rcu_read_unlock();
+					return -EFAULT;  // 填充数据失败，返回错误
+				}
+			}
+		   }
+    		break;
+    	case get_comm:
+    		task=find_task_by_vpid(pid);
+		if (task)
+		   for_each_thread( task , thread ){
+			// 在此处理每个进程（线程）
+			//if (task->pid == pid) 
+			if ( thread->pid == tid ){
+				// 将数据填充到指针所指向的缓冲区
+				if (copy_to_user( (void*)buffer, thread->comm,  256 )) {
+					rcu_read_unlock();
+					return -EFAULT;  // 填充数据失败，返回错误
+				}
+			}
+		   }
+    		break;
+    	case test_tsk_thread_flag_TIF_SYSCALL_TRACE:     //5
+    		task=find_task_by_vpid(pid);
+		if (task)
+		  for_each_thread( task , thread ){
+		      if (  thread->pid == tid )
+			snprintf(data, 256, "%d", test_tsk_thread_flag(thread, TIF_SYSCALL_TRACE));
+                  }
+                  //printk("mydebug ptrace_resume:current->pid:%ld,current->comm:%s,target_tid:%ld,target->comm:%s,test_tsk_thread_flag_after_set:%d!!!",current->pid,current->comm,child->pid,child->comm,test_tsk_thread_flag(child, TIF_SYSCALL_TRACE));
+		
+		
+		// 将数据填充到指针所指向的缓冲区
+		if (copy_to_user( (void*)buffer, data,  256 )) {
+			rcu_read_unlock();
+			return -EFAULT;  // 填充数据失败，返回错误
+		}
+    		break;
+    
+    }
+    rcu_read_unlock(); // 读取锁定以确保读取的稳定性
+    return 0;  // 成功读取数据，返回0表示成功
+}

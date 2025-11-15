@@ -1,6 +1,5 @@
 /*
  * Copyright (c) 2015, The Linux Foundation. All rights reserved.
- * Copyright (C) 2021 XiaoMi, Inc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -29,7 +28,7 @@
 
 struct aw2015_platform_data {
 	int imax;
-	int currents[4]; 	/* ILEDx_y (x=1~3, y=1~4), 4 pre-defined currents */
+	int currents[4]; /* ILEDx_y (x=1~3, y=1~4), 4 pre-defined currents */
 	int delay_time_ms;
 	int rise_time_ms;
 	int hold_time_ms;

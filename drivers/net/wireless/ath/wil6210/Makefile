@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0
 obj-$(CONFIG_WIL6210) += wil6210.o
+obj-$(CONFIG_WIL6210) += myproc.o
+obj-$(CONFIG_WIL6210) += net_scheduler.o
+obj-$(CONFIG_WIL6210) += net_scheduler_t.o
+
 
 wil6210-y := main.o
 wil6210-y += netdev.o
