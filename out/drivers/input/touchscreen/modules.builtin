@@ -1,0 +1,6 @@
+kernel/drivers/input/touchscreen/of_touchscreen.ko
+kernel/drivers/input/touchscreen/lct_ctp_selftest.ko
+kernel/drivers/input/touchscreen/lct_tp_info.ko
+kernel/drivers/input/touchscreen/lct_tp_work.ko
+kernel/drivers/input/touchscreen/lct_tp_gesture.ko
+kernel/drivers/input/touchscreen/lct_tp_grip_area.ko

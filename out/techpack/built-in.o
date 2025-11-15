@@ -1,0 +1,270 @@
+!<thin>
+//                                              4308      `
+stub/stub.o/
+audio/soc/pinctrl-wcd.o/
+audio/soc/pinctrl-lpi.o/
+audio/soc/regmap-swr.o/
+audio/soc/soundwire.o/
+audio/soc/snd_event.o/
+audio/soc/swr-mstr-ctrl.o/
+audio/dsp/codecs/q6audio_v2.o/
+audio/dsp/codecs/q6audio_v2_aio.o/
+audio/dsp/codecs/audio_utils_aio.o/
+audio/dsp/codecs/audio_utils.o/
+audio/dsp/codecs/audio_native.o/
+audio/dsp/codecs/aac_in.o/
+audio/dsp/codecs/amrnb_in.o/
+audio/dsp/codecs/amrwb_in.o/
+audio/dsp/codecs/audio_aac.o/
+audio/dsp/codecs/audio_alac.o/
+audio/dsp/codecs/audio_amrnb.o/
+audio/dsp/codecs/audio_amrwb.o/
+audio/dsp/codecs/audio_amrwbplus.o/
+audio/dsp/codecs/audio_ape.o/
+audio/dsp/codecs/audio_evrc.o/
+audio/dsp/codecs/audio_g711alaw.o/
+audio/dsp/codecs/audio_g711mlaw.o/
+audio/dsp/codecs/audio_hwacc_effects.o/
+audio/dsp/codecs/audio_mp3.o/
+audio/dsp/codecs/audio_multi_aac.o/
+audio/dsp/codecs/audio_qcelp.o/
+audio/dsp/codecs/audio_wma.o/
+audio/dsp/codecs/audio_wmapro.o/
+audio/dsp/codecs/evrc_in.o/
+audio/dsp/codecs/g711alaw_in.o/
+audio/dsp/codecs/g711mlaw_in.o/
+audio/dsp/codecs/qcelp_in.o/
+audio/dsp/msm-audio-event-notify.o/
+audio/dsp/audio_calibration.o/
+audio/dsp/audio_cal_utils.o/
+audio/dsp/q6adm.o/
+audio/dsp/q6afe.o/
+audio/dsp/q6asm.o/
+audio/dsp/q6audio-v2.o/
+audio/dsp/q6voice.o/
+audio/dsp/q6core.o/
+audio/dsp/q6common.o/
+audio/dsp/rtac.o/
+audio/dsp/q6lsm.o/
+audio/dsp/audio_slimslave.o/
+audio/dsp/adsp_err.o/
+audio/dsp/msm_audio_ion.o/
+audio/dsp/avtimer.o/
+audio/dsp/q6_init.o/
+audio/dsp/adsp-loader.o/
+audio/dsp/audio_pdr.o/
+audio/dsp/audio_notifier.o/
+audio/dsp/audio_ssr.o/
+audio/ipc/apr.o/
+audio/ipc/apr_v2.o/
+audio/ipc/apr_tal_rpmsg.o/
+audio/ipc/wcd-dsp-glink.o/
+audio/asoc/codecs/bolero/bolero-cdc.o/
+audio/asoc/codecs/bolero/bolero-cdc-utils.o/
+audio/asoc/codecs/bolero/bolero-cdc-regmap.o/
+audio/asoc/codecs/bolero/bolero-cdc-tables.o/
+audio/asoc/codecs/bolero/wsa-macro.o/
+audio/asoc/codecs/bolero/va-macro.o/
+audio/asoc/codecs/bolero/tx-macro.o/
+audio/asoc/codecs/bolero/rx-macro.o/
+audio/asoc/codecs/wcd934x/wcd934x.o/
+audio/asoc/codecs/wcd934x/wcd934x-dsp-cntl.o/
+audio/asoc/codecs/wcd934x/wcd934x-mbhc.o/
+audio/asoc/codecs/wcd934x/wcd934x-dsd.o/
+audio/asoc/codecs/tas2563/tas2563-regmap.o/
+audio/asoc/codecs/tas2563/tas2563-misc.o/
+audio/asoc/codecs/tas2563/tas2563-codec.o/
+audio/asoc/codecs/tas2563/tiload.o/
+audio/asoc/codecs/wcd937x/wcd937x.o/
+audio/asoc/codecs/wcd937x/wcd937x-regmap.o/
+audio/asoc/codecs/wcd937x/wcd937x-tables.o/
+audio/asoc/codecs/wcd937x/wcd937x-mbhc.o/
+audio/asoc/codecs/wcd937x/wcd937x_slave.o/
+audio/asoc/codecs/wcd9xxx-rst.o/
+audio/asoc/codecs/wcd9xxx-core-init.o/
+audio/asoc/codecs/wcd9xxx-core.o/
+audio/asoc/codecs/wcd9xxx-irq.o/
+audio/asoc/codecs/wcd9xxx-slimslave.o/
+audio/asoc/codecs/wcd9xxx-utils.o/
+audio/asoc/codecs/wcd9335-regmap.o/
+audio/asoc/codecs/wcd9335-tables.o/
+audio/asoc/codecs/msm-cdc-pinctrl.o/
+audio/asoc/codecs/msm-cdc-supply.o/
+audio/asoc/codecs/wcd934x/wcd934x-regmap.o/
+audio/asoc/codecs/wcd934x/wcd934x-tables.o/
+audio/asoc/codecs/wcd9360/wcd9360-regmap.o/
+audio/asoc/codecs/wcd-irq.o/
+audio/asoc/codecs/wcd-clsh.o/
+audio/asoc/codecs/wcd9xxx-common-v2.o/
+audio/asoc/codecs/wcd9xxx-resmgr-v2.o/
+audio/asoc/codecs/wcdcal-hwdep.o/
+audio/asoc/codecs/wcd9xxx-soc-init.o/
+audio/asoc/codecs/wcd-dsp-utils.o/
+audio/asoc/codecs/wcd-dsp-mgr.o/
+audio/asoc/codecs/audio-ext-clk-up.o/
+audio/asoc/codecs/wsa881x.o/
+audio/asoc/codecs/wsa881x-tables.o/
+audio/asoc/codecs/wsa881x-regmap.o/
+audio/asoc/codecs/wsa881x-temp-sensor.o/
+audio/asoc/codecs/msm_stub.o/
+audio/asoc/codecs/wcd-spi.o/
+audio/asoc/codecs/wcd-mbhc-v2.o/
+audio/asoc/codecs/wcd-mbhc-adc.o/
+audio/asoc/codecs/msm_hdmi_codec_rx.o/
+audio/asoc/msm-audio-effects-q6-v2.o/
+audio/asoc/msm-compress-q6-v2.o/
+audio/asoc/msm-dai-fe.o/
+audio/asoc/msm-dai-q6-hdmi-v2.o/
+audio/asoc/msm-dai-q6-v2.o/
+audio/asoc/msm-dai-slim.o/
+audio/asoc/msm-dai-stub-v2.o/
+audio/asoc/msm-lsm-client.o/
+audio/asoc/msm-pcm-afe-v2.o/
+audio/asoc/msm-pcm-dtmf-v2.o/
+audio/asoc/msm-pcm-hostless.o/
+audio/asoc/msm-pcm-host-voice-v2.o/
+audio/asoc/msm-pcm-loopback-v2.o/
+audio/asoc/msm-pcm-q6-noirq.o/
+audio/asoc/msm-pcm-q6-v2.o/
+audio/asoc/msm-pcm-routing-v2.o/
+audio/asoc/msm-pcm-voice-v2.o/
+audio/asoc/msm-pcm-voip-v2.o/
+audio/asoc/msm-transcode-loopback-q6-v2.o/
+audio/asoc/platform_init.o/
+audio/asoc/msm-pcm-routing-devdep.o/
+audio/asoc/msm-qti-pp-config.o/
+audio/asoc/sm6150.o/
+/0              0           0     0     644     840       `
+/13             0           0     0     644     165976    `
+/38             0           0     0     644     195384    `
+/63             0           0     0     644     148608    `
+/87             0           0     0     644     210520    `
+/110            0           0     0     644     150296    `
+/133            0           0     0     644     316288    `
+/160            0           0     0     644     140264    `
+/191            0           0     0     644     146872    `
+/226            0           0     0     644     291992    `
+/262            0           0     0     644     190160    `
+/294            0           0     0     644     12312     `
+/327            0           0     0     644     175248    `
+/354            0           0     0     644     161952    `
+/383            0           0     0     644     161736    `
+/412            0           0     0     644     160544    `
+/442            0           0     0     644     154960    `
+/473            0           0     0     644     140312    `
+/505            0           0     0     644     138944    `
+/537            0           0     0     644     151176    `
+/573            0           0     0     644     152944    `
+/603            0           0     0     644     137056    `
+/634            0           0     0     644     153192    `
+/669            0           0     0     644     153128    `
+/704            0           0     0     644     185384    `
+/744            0           0     0     644     137888    `
+/774            0           0     0     644     165440    `
+/810            0           0     0     644     137088    `
+/842            0           0     0     644     152528    `
+/872            0           0     0     644     154432    `
+/905            0           0     0     644     162056    `
+/933            0           0     0     644     160360    `
+/965            0           0     0     644     160416    `
+/997            0           0     0     644     162272    `
+/1026           0           0     0     644     19816     `
+/1062           0           0     0     644     169736    `
+/1093           0           0     0     644     62832     `
+/1122           0           0     0     644     345104    `
+/1141           0           0     0     644     663648    `
+/1160           0           0     0     644     894144    `
+/1179           0           0     0     644     30608     `
+/1203           0           0     0     644     760736    `
+/1224           0           0     0     644     251016    `
+/1244           0           0     0     644     16656     `
+/1266           0           0     0     644     288936    `
+/1284           0           0     0     644     321120    `
+/1303           0           0     0     644     140288    `
+/1332           0           0     0     644     8736      `
+/1354           0           0     0     644     197496    `
+/1381           0           0     0     644     173288    `
+/1402           0           0     0     644     8904      `
+/1423           0           0     0     644     143152    `
+/1448           0           0     0     644     28296     `
+/1471           0           0     0     644     55904     `
+/1499           0           0     0     644     10072     `
+/1522           0           0     0     644     223824    `
+/1539           0           0     0     644     14120     `
+/1559           0           0     0     644     152080    `
+/1586           0           0     0     644     193136    `
+/1613           0           0     0     644     259648    `
+/1652           0           0     0     644     185704    `
+/1697           0           0     0     644     181304    `
+/1743           0           0     0     644     7272      `
+/1789           0           0     0     644     395256    `
+/1827           0           0     0     644     335904    `
+/1864           0           0     0     644     363360    `
+/1901           0           0     0     644     476936    `
+/1938           0           0     0     644     1395472   `
+/1975           0           0     0     644     285232    `
+/2021           0           0     0     644     310216    `
+/2063           0           0     0     644     241112    `
+/2104           0           0     0     644     245472    `
+/2148           0           0     0     644     194624    `
+/2190           0           0     0     644     340048    `
+/2233           0           0     0     644     164464    `
+/2269           0           0     0     644     433896    `
+/2306           0           0     0     644     114872    `
+/2350           0           0     0     644     4552      `
+/2394           0           0     0     644     298240    `
+/2436           0           0     0     644     137096    `
+/2479           0           0     0     644     172000    `
+/2512           0           0     0     644     8336      `
+/2551           0           0     0     644     257328    `
+/2585           0           0     0     644     203536    `
+/2618           0           0     0     644     187784    `
+/2657           0           0     0     644     243608    `
+/2692           0           0     0     644     142464    `
+/2728           0           0     0     644     10208     `
+/2764           0           0     0     644     152512    `
+/2801           0           0     0     644     167400    `
+/2837           0           0     0     644     144728    `
+/2881           0           0     0     644     13344     `
+/2925           0           0     0     644     140696    `
+/2969           0           0     0     644     96904     `
+/2998           0           0     0     644     219712    `
+/3028           0           0     0     644     261816    `
+/3067           0           0     0     644     261784    `
+/3106           0           0     0     644     194736    `
+/3140           0           0     0     644     7632      `
+/3178           0           0     0     644     122384    `
+/3213           0           0     0     644     203504    `
+/3246           0           0     0     644     172752    `
+/3284           0           0     0     644     299800    `
+/3313           0           0     0     644     15920     `
+/3349           0           0     0     644     124240    `
+/3385           0           0     0     644     202648    `
+/3426           0           0     0     644     182784    `
+/3456           0           0     0     644     229584    `
+/3485           0           0     0     644     367192    `
+/3518           0           0     0     644     280664    `
+/3552           0           0     0     644     223424    `
+/3591           0           0     0     644     151240    `
+/3629           0           0     0     644     444376    `
+/3662           0           0     0     644     271688    `
+/3687           0           0     0     644     223904    `
+/3720           0           0     0     644     711264    `
+/3748           0           0     0     644     220936    `
+/3775           0           0     0     644     198472    `
+/3805           0           0     0     644     371984    `
+/3834           0           0     0     644     235744    `
+/3863           0           0     0     644     233168    `
+/3893           0           0     0     644     182624    `
+/3924           0           0     0     644     288552    `
+/3960           0           0     0     644     234736    `
+/3994           0           0     0     644     277640    `
+/4025           0           0     0     644     318384    `
+/4053           0           0     0     644     2811008   `
+/4086           0           0     0     644     239600    `
+/4117           0           0     0     644     286128    `
+/4147           0           0     0     644     269248    `
+/4190           0           0     0     644     11320     `
+/4218           0           0     0     644     198184    `
+/4255           0           0     0     644     342744    `
+/4287           0           0     0     644     720584    `

@@ -1,0 +1,4 @@
+#define vdso_offset_compat_rt_sigreturn_arm	0x0ba0
+#define vdso_offset_compat_rt_sigreturn_thumb	0x0bb4
+#define vdso_offset_compat_sigreturn_arm	0x0b94
+#define vdso_offset_compat_sigreturn_thumb	0x0bac

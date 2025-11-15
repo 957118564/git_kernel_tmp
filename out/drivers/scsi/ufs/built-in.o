@@ -1,0 +1,19 @@
+!<thin>
+//                                              126       `
+ufs-qcom.o/
+ufshcd.o/
+ufs-sysfs.o/
+ufshcd-crypto.o/
+ufshcd-crypto-qti.o/
+ufshcd-pltfrm.o/
+ufs31/ufsfeature.o/
+ufs31/ufstw.o/
+
+/0              0           0     0     644     385288    `
+/12             0           0     0     644     1140312   `
+/22             0           0     0     644     650608    `
+/35             0           0     0     644     240944    `
+/52             0           0     0     644     229040    `
+/73             0           0     0     644     253000    `
+/90             0           0     0     644     260600    `
+/110            0           0     0     644     333512    `

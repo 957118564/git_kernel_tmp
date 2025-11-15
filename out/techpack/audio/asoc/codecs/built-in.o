@@ -1,0 +1,106 @@
+!<thin>
+//                                              1042      `
+bolero/bolero-cdc.o/
+bolero/bolero-cdc-utils.o/
+bolero/bolero-cdc-regmap.o/
+bolero/bolero-cdc-tables.o/
+bolero/wsa-macro.o/
+bolero/va-macro.o/
+bolero/tx-macro.o/
+bolero/rx-macro.o/
+wcd934x/wcd934x.o/
+wcd934x/wcd934x-dsp-cntl.o/
+wcd934x/wcd934x-mbhc.o/
+wcd934x/wcd934x-dsd.o/
+tas2563/tas2563-regmap.o/
+tas2563/tas2563-misc.o/
+tas2563/tas2563-codec.o/
+tas2563/tiload.o/
+wcd937x/wcd937x.o/
+wcd937x/wcd937x-regmap.o/
+wcd937x/wcd937x-tables.o/
+wcd937x/wcd937x-mbhc.o/
+wcd937x/wcd937x_slave.o/
+wcd9xxx-rst.o/
+wcd9xxx-core-init.o/
+wcd9xxx-core.o/
+wcd9xxx-irq.o/
+wcd9xxx-slimslave.o/
+wcd9xxx-utils.o/
+wcd9335-regmap.o/
+wcd9335-tables.o/
+msm-cdc-pinctrl.o/
+msm-cdc-supply.o/
+wcd934x/wcd934x-regmap.o/
+wcd934x/wcd934x-tables.o/
+wcd9360/wcd9360-regmap.o/
+wcd-irq.o/
+wcd-clsh.o/
+wcd9xxx-common-v2.o/
+wcd9xxx-resmgr-v2.o/
+wcdcal-hwdep.o/
+wcd9xxx-soc-init.o/
+wcd-dsp-utils.o/
+wcd-dsp-mgr.o/
+audio-ext-clk-up.o/
+wsa881x.o/
+wsa881x-tables.o/
+wsa881x-regmap.o/
+wsa881x-temp-sensor.o/
+msm_stub.o/
+wcd-spi.o/
+wcd-mbhc-v2.o/
+wcd-mbhc-adc.o/
+msm_hdmi_codec_rx.o/
+/0              0           0     0     644     259648    `
+/21             0           0     0     644     185704    `
+/48             0           0     0     644     181304    `
+/76             0           0     0     644     7272      `
+/104            0           0     0     644     395256    `
+/124            0           0     0     644     335904    `
+/143            0           0     0     644     363360    `
+/162            0           0     0     644     476936    `
+/181            0           0     0     644     1395472   `
+/200            0           0     0     644     285232    `
+/228            0           0     0     644     310216    `
+/252            0           0     0     644     241112    `
+/275            0           0     0     644     245472    `
+/301            0           0     0     644     194624    `
+/325            0           0     0     644     340048    `
+/350            0           0     0     644     164464    `
+/368            0           0     0     644     433896    `
+/387            0           0     0     644     114872    `
+/413            0           0     0     644     4552      `
+/439            0           0     0     644     298240    `
+/463            0           0     0     644     137096    `
+/488            0           0     0     644     172000    `
+/503            0           0     0     644     8336      `
+/524            0           0     0     644     257328    `
+/540            0           0     0     644     203536    `
+/555            0           0     0     644     187784    `
+/576            0           0     0     644     243608    `
+/593            0           0     0     644     142464    `
+/611            0           0     0     644     10208     `
+/629            0           0     0     644     152512    `
+/648            0           0     0     644     167400    `
+/666            0           0     0     644     144728    `
+/692            0           0     0     644     13344     `
+/718            0           0     0     644     140696    `
+/744            0           0     0     644     96904     `
+/755            0           0     0     644     219712    `
+/767            0           0     0     644     261816    `
+/788            0           0     0     644     261784    `
+/809            0           0     0     644     194736    `
+/825            0           0     0     644     7632      `
+/845            0           0     0     644     122384    `
+/862            0           0     0     644     203504    `
+/877            0           0     0     644     172752    `
+/897            0           0     0     644     299800    `
+/908            0           0     0     644     15920     `
+/926            0           0     0     644     124240    `
+/944            0           0     0     644     202648    `
+/967            0           0     0     644     182784    `
+/979            0           0     0     644     229584    `
+/990            0           0     0     644     367192    `
+/1005           0           0     0     644     280664    `
+/1021           0           0     0     644     223424    `

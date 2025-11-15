@@ -1,0 +1,5 @@
+kernel/techpack/audio/soc/pinctrl_wcd_dlkm.ko
+kernel/techpack/audio/soc/pinctrl_lpi_dlkm.ko
+kernel/techpack/audio/soc/swr_dlkm.ko
+kernel/techpack/audio/soc/snd_event_dlkm.ko
+kernel/techpack/audio/soc/swr_ctrl_dlkm.ko

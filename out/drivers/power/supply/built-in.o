@@ -1,0 +1,41 @@
+!<thin>
+//                                              378       `
+power_supply_core.o/
+power_supply_sysfs.o/
+power_supply_leds.o/
+qcom/qpnp-qg.o/
+qcom/pmic-voter.o/
+qcom/qg-util.o/
+qcom/qg-soc.o/
+qcom/qg-sdam.o/
+qcom/qg-battery-profile.o/
+qcom/qg-profile-lib.o/
+qcom/fg-alg.o/
+qcom/smb1355-charger.o/
+qcom/step-chg-jeita.o/
+qcom/battery.o/
+qcom/qpnp-smb5.o/
+qcom/smb5-lib.o/
+qcom/storm-watch.o/
+qcom/schgm-flash.o/
+qcom/smb1390-charger-psy.o/
+
+/0              0           0     0     644     253224    `
+/21             0           0     0     644     184896    `
+/43             0           0     0     644     133504    `
+/64             0           0     0     644     472488    `
+/80             0           0     0     644     125840    `
+/99             0           0     0     644     182768    `
+/115            0           0     0     644     197080    `
+/130            0           0     0     644     148200    `
+/146            0           0     0     644     163264    `
+/173            0           0     0     644     17200     `
+/196            0           0     0     644     216144    `
+/211            0           0     0     644     256640    `
+/235            0           0     0     644     186424    `
+/258            0           0     0     644     261640    `
+/274            0           0     0     644     404688    `
+/292            0           0     0     644     671672    `
+/309            0           0     0     644     9888      `
+/329            0           0     0     644     186224    `
+/349            0           0     0     644     305624    `

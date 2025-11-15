@@ -1,0 +1,5 @@
+kernel/techpack/audio/asoc/codecs/bolero/bolero_cdc_dlkm.ko
+kernel/techpack/audio/asoc/codecs/bolero/wsa_macro_dlkm.ko
+kernel/techpack/audio/asoc/codecs/bolero/va_macro_dlkm.ko
+kernel/techpack/audio/asoc/codecs/bolero/tx_macro_dlkm.ko
+kernel/techpack/audio/asoc/codecs/bolero/rx_macro_dlkm.ko

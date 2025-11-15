@@ -1,0 +1,35 @@
+!<thin>
+//                                              226       `
+common.o/
+clk-regmap.o/
+clk-alpha-pll.o/
+clk-pll.o/
+clk-rcg.o/
+clk-rcg2.o/
+clk-branch.o/
+clk-regmap-divider.o/
+clk-regmap-mux.o/
+clk-regmap-mux-div.o/
+reset.o/
+clk-voter.o/
+clk-dummy.o/
+clk-debug.o/
+gdsc-regulator.o/
+gdsc.o/
+
+/0              0           0     0     644     167312    `
+/10             0           0     0     644     120448    `
+/24             0           0     0     644     270104    `
+/41             0           0     0     644     129224    `
+/52             0           0     0     644     153024    `
+/63             0           0     0     644     228800    `
+/75             0           0     0     644     132720    `
+/89             0           0     0     644     98200     `
+/111            0           0     0     644     96168     `
+/129            0           0     0     644     113736    `
+/151            0           0     0     644     12160     `
+/160            0           0     0     644     100600    `
+/173            0           0     0     644     123624    `
+/186            0           0     0     644     122632    `
+/199            0           0     0     644     210616    `
+/217            0           0     0     644     127864    `

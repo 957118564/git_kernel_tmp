@@ -1,0 +1,13 @@
+!<thin>
+//                                              100       `
+industrialio-core.o/
+industrialio-event.o/
+inkern.o/
+adc/qcom-vadc-common.o/
+adc/qcom-spmi-adc5.o/
+
+/0              0           0     0     644     261552    `
+/21             0           0     0     644     172192    `
+/43             0           0     0     644     204712    `
+/53             0           0     0     644     41936     `
+/77             0           0     0     644     198912    `

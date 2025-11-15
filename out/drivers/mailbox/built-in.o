@@ -1,0 +1,10 @@
+!<thin>
+//                                              68        `
+mailbox.o/
+qcom-apcs-ipc-mailbox.o/
+qcom-rpmh-mailbox.o/
+msm_qmp.o/
+/0              0           0     0     644     176664    `
+/11             0           0     0     644     133480    `
+/36             0           0     0     644     328584    `
+/57             0           0     0     644     208496    `

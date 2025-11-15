@@ -1,0 +1,1 @@
+cmd_techpack/audio/asoc/codecs/wcd937x/wcd937x_dlkm.o :=  rm -f techpack/audio/asoc/codecs/wcd937x/wcd937x_dlkm.o; llvm-ar rcSTPD techpack/audio/asoc/codecs/wcd937x/wcd937x_dlkm.o techpack/audio/asoc/codecs/wcd937x/wcd937x.o techpack/audio/asoc/codecs/wcd937x/wcd937x-regmap.o techpack/audio/asoc/codecs/wcd937x/wcd937x-tables.o techpack/audio/asoc/codecs/wcd937x/wcd937x-mbhc.o 

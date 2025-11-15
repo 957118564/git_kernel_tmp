@@ -1,0 +1,15 @@
+!<thin>
+//                                              88        `
+pinctrl-wcd.o/
+pinctrl-lpi.o/
+regmap-swr.o/
+soundwire.o/
+snd_event.o/
+swr-mstr-ctrl.o/
+
+/0              0           0     0     644     165976    `
+/15             0           0     0     644     195384    `
+/30             0           0     0     644     148608    `
+/44             0           0     0     644     210520    `
+/57             0           0     0     644     150296    `
+/70             0           0     0     644     316288    `

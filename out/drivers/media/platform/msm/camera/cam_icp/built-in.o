@@ -1,0 +1,28 @@
+!<thin>
+//                                              302       `
+icp_hw/icp_hw_mgr/cam_icp_hw_mgr.o/
+icp_hw/a5_hw/a5_dev.o/
+icp_hw/a5_hw/a5_core.o/
+icp_hw/a5_hw/a5_soc.o/
+icp_hw/ipe_hw/ipe_dev.o/
+icp_hw/ipe_hw/ipe_core.o/
+icp_hw/ipe_hw/ipe_soc.o/
+icp_hw/bps_hw/bps_dev.o/
+icp_hw/bps_hw/bps_core.o/
+icp_hw/bps_hw/bps_soc.o/
+cam_icp_subdev.o/
+cam_icp_context.o/
+hfi.o/
+/0              0           0     0     644     516104    `
+/36             0           0     0     644     164000    `
+/59             0           0     0     644     165440    `
+/83             0           0     0     644     129384    `
+/106            0           0     0     644     157648    `
+/131            0           0     0     644     158288    `
+/157            0           0     0     644     131632    `
+/182            0           0     0     644     159280    `
+/207            0           0     0     644     158896    `
+/233            0           0     0     644     131720    `
+/258            0           0     0     644     222232    `
+/276            0           0     0     644     178792    `
+/295            0           0     0     644     75128     `

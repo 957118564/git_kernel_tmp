@@ -1,0 +1,19 @@
+!<thin>
+//                                              126       `
+bolero-cdc.o/
+bolero-cdc-utils.o/
+bolero-cdc-regmap.o/
+bolero-cdc-tables.o/
+wsa-macro.o/
+va-macro.o/
+tx-macro.o/
+rx-macro.o/
+
+/0              0           0     0     644     259648    `
+/14             0           0     0     644     185704    `
+/34             0           0     0     644     181304    `
+/55             0           0     0     644     7272      `
+/76             0           0     0     644     395256    `
+/89             0           0     0     644     335904    `
+/101            0           0     0     644     363360    `
+/113            0           0     0     644     476936    `

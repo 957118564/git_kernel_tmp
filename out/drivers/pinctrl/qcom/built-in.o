@@ -1,0 +1,15 @@
+!<thin>
+//                                              112       `
+pinctrl-msm.o/
+pinctrl-spmi-gpio.o/
+pinctrl-spmi-mpp.o/
+pinctrl-sm6150.o/
+pinctrl-sdmmagpie.o/
+pinctrl-slpi.o/
+
+/0              0           0     0     644     303320    `
+/15             0           0     0     644     206848    `
+/36             0           0     0     644     188416    `
+/56             0           0     0     644     328008    `
+/74             0           0     0     644     313328    `
+/95             0           0     0     644     164792    `

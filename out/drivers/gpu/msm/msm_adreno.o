@@ -1,0 +1,31 @@
+!<thin>
+//                                              254       `
+adreno_ioctl.o/
+adreno_ringbuffer.o/
+adreno_drawctxt.o/
+adreno_dispatch.o/
+adreno_a6xx.o/
+adreno_a6xx_preempt.o/
+adreno_a6xx_gmu.o/
+adreno_a6xx_rgmu.o/
+adreno_sysfs.o/
+adreno.o/
+adreno_cp_parser.o/
+adreno_perfcounter.o/
+adreno_iommu.o/
+adreno_compat.o/
+
+/0              0           0     0     644     196096    `
+/16             0           0     0     644     249384    `
+/37             0           0     0     644     223304    `
+/56             0           0     0     644     346792    `
+/75             0           0     0     644     371672    `
+/90             0           0     0     644     238680    `
+/113            0           0     0     644     276024    `
+/132            0           0     0     644     214384    `
+/152            0           0     0     644     264640    `
+/168            0           0     0     644     502944    `
+/178            0           0     0     644     207040    `
+/198            0           0     0     644     260552    `
+/220            0           0     0     644     247912    `
+/236            0           0     0     644     194312    `

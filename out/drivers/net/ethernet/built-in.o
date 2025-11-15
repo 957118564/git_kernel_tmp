@@ -1,0 +1,19 @@
+!<thin>
+//                                              230       `
+marvell/sky2.o/
+qualcomm/rmnet/rmnet_config.o/
+qualcomm/rmnet/rmnet_vnd.o/
+qualcomm/rmnet/rmnet_handlers.o/
+qualcomm/rmnet/rmnet_map_data.o/
+qualcomm/rmnet/rmnet_map_command.o/
+qualcomm/rmnet/rmnet_descriptor.o/
+smsc/smsc911x.o/
+
+/0              0           0     0     644     746672    `
+/16             0           0     0     644     328032    `
+/47             0           0     0     644     294328    `
+/75             0           0     0     644     425576    `
+/108            0           0     0     644     372072    `
+/141            0           0     0     644     248696    `
+/177            0           0     0     644     366696    `
+/212            0           0     0     644     519464    `

@@ -1,0 +1,1 @@
+cmd_drivers/input/touchscreen/ft8719_touch_f7b/focaltech_flash/built-in.o :=   rm -f drivers/input/touchscreen/ft8719_touch_f7b/focaltech_flash/built-in.o; llvm-ar rcSTPD drivers/input/touchscreen/ft8719_touch_f7b/focaltech_flash/built-in.o drivers/input/touchscreen/ft8719_touch_f7b/focaltech_flash/focaltech_upgrade_ft8719.o 

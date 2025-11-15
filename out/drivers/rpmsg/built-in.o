@@ -1,0 +1,12 @@
+!<thin>
+//                                              86        `
+rpmsg_core.o/
+rpmsg_char.o/
+qcom_glink_native.o/
+qcom_glink_smem.o/
+qcom_glink_spi.o/
+/0              0           0     0     644     176024    `
+/14             0           0     0     644     187048    `
+/28             0           0     0     644     316248    `
+/49             0           0     0     644     140400    `
+/68             0           0     0     644     279456    `

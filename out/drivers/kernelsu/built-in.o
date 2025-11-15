@@ -1,0 +1,28 @@
+!<thin>
+//                                              186       `
+ksu.o/
+allowlist.o/
+dynamic_sign.o/
+apk_sign.o/
+sucompat.o/
+throne_tracker.o/
+core_hook.o/
+ksud.o/
+embed_ksud.o/
+kernel_compat.o/
+selinux/selinux.o/
+selinux/sepolicy.o/
+selinux/rules.o/
+/0              0           0     0     644     18152     `
+/7              0           0     0     644     292392    `
+/20             0           0     0     644     299320    `
+/36             0           0     0     644     265584    `
+/48             0           0     0     644     290568    `
+/60             0           0     0     644     271888    `
+/78             0           0     0     644     388496    `
+/91             0           0     0     644     287632    `
+/99             0           0     0     644     3304      `
+/113            0           0     0     644     255360    `
+/130            0           0     0     644     294352    `
+/149            0           0     0     644     62328     `
+/169            0           0     0     644     317736    `
